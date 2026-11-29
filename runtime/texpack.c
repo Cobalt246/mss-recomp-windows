@@ -5,6 +5,8 @@
  *   tex1_<w>x<h>[_m]_<data hash>[_<palette hash>]_<format>.png
  * (XXH64 of the texture's data as stored in the console's memory; for paletted formats also of the
  * part of the palette its pixels use; the GX format number; _m when the game samples mipmaps.)
+ * As in Dolphin, $ in place of the palette hash matches every palette (this game animates many of its
+ * palettes, so a paletted texture can have dozens of names).
  *
  *   %APPDATA%\mss-recomp\textures\         replacement PNGs, in any subfolders (e.g. a pack's RMBE01 folder);
  *                                         any size (an HD version can be 2x, 4x ... the original)
@@ -250,7 +252,14 @@ u8 *texpack_find(const char *name, int *w, int *h) {
     char key[256];
     key_of(name, key, sizeof key);
     const WCHAR *p = get(key);
-    if (!p) return NULL;
+    if (!p) {   /* Dolphin's wildcard: tex1_<w>x<h>_<data hash>_$_<format> matches every palette */
+        char *a = strchr(key + 5, '_'), *b = a ? strchr(a + 1, '_') : NULL, *c = b ? strchr(b + 1, '_') : NULL;
+        if (!c) return NULL;   /* not paletted */
+        memmove(b + 2, c, strlen(c) + 1);
+        b[1] = '$';
+        p = get(key);
+        if (!p) return NULL;
+    }
     u8 *img = png_load(p, w, h);
     if (!img) fprintf(stderr, "textures: couldn't read %ls\n", p);
     return img;

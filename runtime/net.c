@@ -328,6 +328,10 @@ static void host_session(int port) {
     char nd[700];
     if (nand) snprintf(nd, sizeof nd, "%s", nand); else snprintf(nd, sizeof nd, "%s/nand", plat_data_dir());
     list_files(nd, "");
+    if (ENV("RT_UNLOCK_ALL") && !strcmp(ENV("RT_UNLOCK_ALL"), "1"))   /* "Unlock everything": everybody gets the unlocked save */
+        for (int i = 0; i < nfiles; i++)
+            if (!strcmp(files[i].path, "title/00010000/524d4245/data/gamedata") || !strcmp(files[i].path, "/title/00010000/524d4245/data/gamedata"))
+                if (unlock_save_bytes(files[i].data, files[i].size)) fprintf(stderr, "netplay: everything unlocked for this session\n");
     u64 game = file_hash(dol);
     static u8 buf[2048], got[MAXP][64][256];
     int joined = 1, pongs[MAXP] = {0}, ready[MAXP] = {0};

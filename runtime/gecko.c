@@ -12,7 +12,7 @@
  *
  * or from RT_GECKO="<hex words>" (one code, always on; for testing).
  *
- * Supported: RAM writes (00 / 02 / 04 / 06 string), conditionals (20-2E, with the endif-first bit),
+ * Supported: RAM writes (00 / 02 / 04 / 06 string, 08 serial), conditionals (20-2E, with the endif-first bit),
  * endif / else (E2), full terminator (E0, sets ba / po), on/off switch (CC), end (F0). Codes that patch
  * or run PowerPC instructions (C0, C2, 04 writes into code ...) can't work on a recompiled game: the
  * game's code isn't in memory as instructions any more. Unsupported codes are reported and skipped. */
@@ -22,6 +22,7 @@
 #include <string.h>
 #include "runtime.h"
 #include "platform.h"
+#include "gpu.h"
 
 typedef struct { char name[96]; u32 *w; int n; u8 *cc; } Code;   /* w: pairs of words; cc: on/off state per line */
 static Code codes[64];
@@ -165,6 +166,16 @@ static void run(Code *c) {
         if (kind == 0x00) { u32 cnt = (v >> 16) + 1; if (ok_addr(addr, cnt)) for (u32 k = 0; k < cnt; k++) mw8(addr + k, (u8)v); continue; }
         if (kind == 0x02) { u32 cnt = (v >> 16) + 1; if (ok_addr(addr, 2 * cnt)) for (u32 k = 0; k < cnt; k++) mw16(addr + 2 * k, (u16)v); continue; }
         if (kind == 0x04) { if (ok_addr(addr, 4)) mw32(addr, v); continue; }
+        if (kind == 0x08 && i + 3 < c->n) {   /* serial write: 08XXXXXX YYYYYYYY / TNNNZZZZ VVVVVVVV */
+            u32 a2 = c->w[i + 2], inc = c->w[i + 3], size = a2 >> 28, cnt = ((a2 >> 16) & 0xFFF) + 1, step = a2 & 0xFFFF;
+            i += 2;
+            for (u32 k = 0; k < cnt; k++, addr += step, v += inc) {
+                if (size == 0 && ok_addr(addr, 1)) mw8(addr, (u8)v);
+                else if (size == 1 && ok_addr(addr, 2)) mw16(addr, (u16)v);
+                else if (size == 2 && ok_addr(addr, 4)) mw32(addr, v);
+            }
+            continue;
+        }
         static int warned;
         if (!warned++) fprintf(stderr, "gecko: %s: code type %02X isn't supported (skipped)\n", c->name, t);
     }
@@ -173,6 +184,14 @@ static void run(Code *c) {
 
 /* every retrace */
 void gecko_tick(void) {
+    static long dump_at = -2;   /* debugging: RT_MEMDUMP=<frame>:<file> writes MEM1 to a file at that frame */
+    if (dump_at == -2) { const char *d = ENV("RT_MEMDUMP"); dump_at = d ? atol(d) : -1; }
+    if (dump_at >= 0 && (long)g_gpu.frames == dump_at) {
+        const char *p = strchr(ENV("RT_MEMDUMP"), ':');
+        FILE *f = p ? fopen(p + 1, "wb") : NULL;
+        if (f) { fwrite(MEM + 0x80000000u, 1, 0x01800000u, f); fclose(f); }
+        dump_at = -1;
+    }
     if (net_active()) return;   /* codes change the game: on one machine only, the players would desync */
     if (!loaded) load();
     for (int i = 0; i < ncodes; i++) run(&codes[i]);

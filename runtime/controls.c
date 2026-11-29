@@ -52,7 +52,8 @@ int controls_own(void) {
 
 enum { P_MENU, P_BAT, P_PITCH, P_FIELD, P_RUN };
 static const char *PNAME[] = {"menu", "batting", "pitching", "fielding", "running"};
-static u64 now, seen[4][5], seen_match[4];   /* per player (controller) */
+static u64 now, seen[4][5], seen_match[4];   /* per player (controller): in Toy Field the CPU pitches to you
+                                              * while you field, so one "part" for everybody doesn't work */
 #define RECENT(t) ((t) && now - (t) < 20)
 static int last_specific(int pl) {
     int best = P_MENU;
@@ -104,6 +105,16 @@ void FN_fn_8015BA5C(CPU *c) {
     int p = caller_part(c->lr), pl = (s32)(s8)c->r[4] & 3;
     if (p <= P_RUN) seen[pl][p] = now;
     else if (p == 5) seen_match[pl] = now;
+    if (ENV("RT_CTLQLOG")) {   /* debug: who asks, for which player */
+        static u32 lastlr[64]; static int nl;
+        u32 key = c->lr ^ ((u32)pl << 30);
+        int known = 0;
+        for (int i = 0; i < nl; i++) if (lastlr[i] == key) known = 1;
+        if (!known && nl < 64) { lastlr[nl++] = key; fprintf(stderr, "ctlq: frame %llu lr %08X fn %08X player %d kind %d\n",
+                                                                 (unsigned long long)g_gpu.frames, c->lr, fn_containing(c->lr - 4), pl, p); }
+    }
+    if (p == 6) p = part_of(pl);   /* any other code (star swing / pitch, curves, changeup, stealing while batting ...):
+                               * the scheme of the part being played, as a real player's remote would be */
     c->r[3] = p == P_BAT || p == P_PITCH ? 2 : 1;
 }
 
@@ -134,6 +145,17 @@ static int running(CPU *c, void *user) {
     return 0;
 }
 
+/* fn_8015C3D0(this, player): the Nunchuk stick's direction as a gate on moving the batter / pitcher
+ * (2 left, 1 right, +4 / +8 up / down); with a sideways remote (stick at rest) it answers 3, "either
+ * way". While batting or pitching the d-pad alone moves them, as on a sideways remote: pushing the stick
+ * as well made the game see a "return to the middle" press when moving left from the right. */
+static int stick_gate(CPU *c, void *user) {
+    (void)user;
+    if (!sideways_part((s32)(s8)c->r[4] & 3)) return 0;
+    c->r[3] = 3;
+    return 1;
+}
+
 /* KPADRead(chan, KPADStatus *buf, len) -> samples: the pointer is exactly where the mouse / stick put it.
  * KPAD smooths and lags the position it computes from the sensor-bar dots (a Wii Remote shakes in the
  * hand); a mouse doesn't need that. KPADStatus is 0x84 bytes: pos at +0x20 / +0x24, dpd_valid at +0x5E. */
@@ -159,7 +181,8 @@ void controls_init(void) {
     int rt_hook(u32 addr, MssHook fn, void *user);
     if (!ENV("RT_POINTER_SMOOTH")) rt_hook(0x805FCE10u, exact_pointer, NULL);
     if (!controls_own()) return;
-    if (rt_hook(0x8015AF04u, sideways_while, (void *)(uintptr_t)0x8015AF04u) || rt_hook(0x8032D154u, running, NULL))
+    if (rt_hook(0x8015AF04u, sideways_while, (void *)(uintptr_t)0x8015AF04u) || rt_hook(0x8032D154u, running, NULL) ||
+        rt_hook(0x8015C3D0u, stick_gate, NULL))
         fprintf(stderr, "controls: could not hook the game's input path\n");
 }
 
@@ -212,26 +235,38 @@ void controls_tick(void) {
         if (HELD(MENU_DOWN)) b |= WII_DOWN;
         if (HELD(MENU_LEFT)) b |= WII_LEFT;
         if (HELD(MENU_RIGHT)) b |= WII_RIGHT;
+        /* character select: 1 / 2 on a sideways remote, Z / C with a Nunchuk */
+        if (HELD(MENU_STAR)) { b |= WII_1; g_ctl.nc_z = 1; }
+        if (HELD(MENU_ABILITY)) { b |= WII_2; g_ctl.nc_c = 1; }
         g_ctl.ptr_dx = V(POINTER_RIGHT) - V(POINTER_LEFT);
         g_ctl.ptr_dy = V(POINTER_DOWN) - V(POINTER_UP);
+        /* the Nunchuk stick is there too, as on a Wii: Toy Field's fielders move with it during the slots
+         * and the pitch, when no game code asks which scheme is in use */
+        sx = V(FIELD_RIGHT) - V(FIELD_LEFT);
+        sy = V(FIELD_DOWN) - V(FIELD_UP);
         break;
     /* sideways scheme: the remote's d-pad as the player holding it sideways sees it (top pointing left):
      * left = remote Up, right = remote Down, up = remote Right, down = remote Left */
     case P_BAT:
-        if (HELD(BAT_SWING)) b |= WII_2;
+        /* a star swing is 1 + 2 held together (fn_800BE288): the star button only adds 1 to a swing */
+        if (HELD(BAT_SWING)) b |= HELD(BAT_STAR) ? WII_1 | WII_2 : WII_2;
         if (HELD(BAT_BUNT)) b |= WII_1;
-        if (HELD(BAT_STAR)) b |= WII_1 | WII_2;
         if (HELD(BAT_LEFT)) b |= WII_UP;
         if (HELD(BAT_RIGHT)) b |= WII_DOWN;
         if (HELD(BAT_CENTER)) b |= WII_LEFT;
+        /* stealing (fn_80157724): mash 1 with the d-pad toward the base (up 2nd, left 3rd, down home) */
+        if (HELD(BAT_STEAL)) b |= WII_1;
+        if (HELD(BAT_STEAL_2ND)) b |= WII_RIGHT;
+        if (HELD(BAT_STEAL_3RD)) b |= WII_UP;
+        if (HELD(BAT_STEAL_HOME)) b |= WII_LEFT;
         break;
     case P_PITCH:
         if (HELD(PITCH_THROW)) b |= WII_2;
-        if (HELD(PITCH_STAR)) b |= WII_1;
-        /* fn_8015D620 moves the pitcher only while the (sideways) d-pad direction is held *and*
-         * fn_8015C3D0 sees the Nunchuk stick pushed the same way (a Nunchuk is always attached here) */
-        if (HELD(PITCH_LEFT)) { b |= WII_UP; sx -= 1; }
-        if (HELD(PITCH_RIGHT)) { b |= WII_DOWN; sx += 1; }
+        if (HELD(PITCH_STAR)) b |= WII_1;   /* fn_80163F24: 1 held as the pitch starts = star pitch */
+        /* fn_8015D620 moves the pitcher while the (sideways) d-pad direction is held; its stick gate
+         * fn_8015C3D0 answers "either way" here (stick_gate) */
+        if (HELD(PITCH_LEFT)) b |= WII_UP;
+        if (HELD(PITCH_RIGHT)) b |= WII_DOWN;
         if (HELD(PITCH_CURVE_LEFT)) b |= WII_UP;
         if (HELD(PITCH_CURVE_RIGHT)) b |= WII_DOWN;
         if (HELD(PITCH_CHANGEUP)) b |= WII_RIGHT;

@@ -117,6 +117,7 @@ static void write_default_setting(const char *path) {
 void ios_init(void) {
     const char *r = ENV("RT_NAND");
     if (r) snprintf(nand_root, sizeof nand_root, "%s", r);
+    else if (unlock_on()) unlock_nand_root(nand_root, sizeof nand_root);   /* unlock.c: a separate, unlocked save */
     else snprintf(nand_root, sizeof nand_root, "%s/nand", plat_data_dir());
     char p[700];
     host_path("/shared2/sys", p, sizeof p);
@@ -132,6 +133,7 @@ void ios_init(void) {
     mkdirs(p);
     host_path("/title/00000001/00000002/data/setting.txt", p, sizeof p);
     if (access(p, F_OK)) write_default_setting(p);
+    if (unlock_on()) { host_path("/title/00010000/524d4245/data/gamedata", p, sizeof p); unlock_save_file(p); }
     fprintf(stderr, "nand: %s\n", nand_root);
 }
 
@@ -197,6 +199,12 @@ static s32 do_close(s32 fd) {
     if (!f) return IPC_EINVAL;
     if (f->f) fclose(f->f);
     f->used = 0;
+    if (f->kind == 2 && (f->mode & 2) && unlock_on() && unlock_is_save(f->path)) {   /* the game saved: keep it unlocked */
+        char hp[700];
+        host_path(f->path, hp, sizeof hp);
+        unlock_save_file(hp);
+        unlock_memory();
+    }
     return 0;
 }
 
@@ -298,6 +306,7 @@ static s32 fs_ioctl(Fd *f, u32 cmd, u32 in, u32 inlen, u32 out, u32 outlen) {
                 if (fds[i].f) fseek(fds[i].f, pos[i], SEEK_SET);
             }
         LOG("fs: rename %s -> %s = %d\n", p, p2, r);
+        if (!r && unlock_on() && unlock_is_save(p2)) { unlock_save_file(hp2); unlock_memory(); }
         return r ? FS_NOEXISTS : 0;
     }
     case 11: {   /* GETFILESTATS (on a file descriptor) */

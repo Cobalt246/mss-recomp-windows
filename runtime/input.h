@@ -16,6 +16,8 @@
     X(MENU_DOWN,         "Down",                      "Menus")                                      \
     X(MENU_LEFT,         "Left",                      "Menus")                                      \
     X(MENU_RIGHT,        "Right",                     "Menus")                                      \
+    X(MENU_STAR,         "Star player (character select)", "Menus")                                 \
+    X(MENU_ABILITY,      "Special ability preview (character select)", "Menus")                     \
     X(POINTER_UP,        "Pointer up",                "Menus")                                      \
     X(POINTER_DOWN,      "Pointer down",              "Menus")                                      \
     X(POINTER_LEFT,      "Pointer left",              "Menus")                                      \
@@ -25,12 +27,16 @@
     X(HOME,              "HOME menu",                 "General")                                    \
     X(BAT_SWING,         "Swing (tap: slap, hold: wind up, release: swing)", "Batting")             \
     X(BAT_BUNT,          "Bunt (hold)",               "Batting")                                    \
-    X(BAT_STAR,          "Star swing",                "Batting")                                    \
+    X(BAT_STAR,          "Star swing (hold with Swing)", "Batting")                                    \
     X(BAT_LEFT,          "Move left",                 "Batting")                                    \
     X(BAT_RIGHT,         "Move right",                "Batting")                                    \
     X(BAT_CENTER,        "Move to center",            "Batting")                                    \
+    X(BAT_STEAL,         "Steal (mash; hold the direction of the base)", "Batting")                 \
+    X(BAT_STEAL_2ND,     "Steal: toward 2nd (hold)",  "Batting")                                    \
+    X(BAT_STEAL_3RD,     "Steal: toward 3rd (hold)",  "Batting")                                    \
+    X(BAT_STEAL_HOME,    "Steal: toward home (hold)", "Batting")                                    \
     X(PITCH_THROW,       "Pitch (tap: throw, hold: wind up / charge, release: throw)", "Pitching")  \
-    X(PITCH_STAR,        "Star pitch (during the throw)", "Pitching")                               \
+    X(PITCH_STAR,        "Star pitch (hold with Pitch)", "Pitching")                               \
     X(PITCH_CURVE_LEFT,  "Curve left (after the throw)", "Pitching")                                \
     X(PITCH_CURVE_RIGHT, "Curve right (after the throw)", "Pitching")                               \
     X(PITCH_CHANGEUP,    "Changeup (hold during the throw)", "Pitching")                            \

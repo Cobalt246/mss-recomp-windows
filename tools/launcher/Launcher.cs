@@ -18,7 +18,13 @@ using System.Windows.Forms;
 class ActionInfo {
     public string Id, Group, Label;
     public List<string> Defaults = new List<string>();
-    public List<string> Bindings = new List<string>();
+}
+
+// one player's controls: mode, device, and their bindings (by action id)
+class PlayerCfg {
+    public string Mode = "off", Device = "none";
+    public bool Nunchuk = true;
+    public Dictionary<string, List<string>> Binds = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 }
 
 static class Names {
@@ -160,7 +166,17 @@ class Launcher : Form {
 
     readonly List<ActionInfo> actions = new List<ActionInfo>();
     readonly Dictionary<string, string> options = new Dictionary<string, string>();
+    readonly PlayerCfg[] players = new PlayerCfg[4];
+    int cur;   // the player shown in the Controls tab
+    const string WM_GROUP = "Emulated Wii Remote";
     ListView list;
+    ComboBox playerBox, modeBox, deviceBox;
+    CheckBox nunchukBox;
+    Label modeHelp;
+    bool filling;
+    List<string> padNames = new List<string>();
+    static readonly string[] MODES = { "off", "gamepad", "wiimote", "real" };
+    static readonly string[] MODE_LABELS = { "Not playing", "Gamepad (this port's controls)", "Emulated Wii Remote (bind the remote's buttons)", "Real Wii Remote" };
     CheckBox fullscreen, aspect43, showLog, rumble, texPacks, texDump, unlockAll;
     ComboBox scale, glyphs;
     static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo", "keyboard", "off" };
@@ -173,6 +189,7 @@ class Launcher : Form {
         StartPosition = FormStartPosition.CenterScreen;
         Directory.CreateDirectory(data);
         LoadActions();
+        LoadPads();
         LoadControls();
         LoadOptions();
 
@@ -208,7 +225,6 @@ class Launcher : Form {
             if (f.Length < 4) continue;
             var a = new ActionInfo { Id = f[0], Group = f[1], Label = f[2] };
             a.Defaults = SplitBindings(f[3]);
-            a.Bindings = new List<string>(a.Defaults);
             actions.Add(a);
         }
     }
@@ -219,14 +235,51 @@ class Launcher : Form {
         return r;
     }
 
+    // the controllers the game sees, in the order "Controller 1-4" mean (mss.exe --list-pads)
+    void LoadPads() {
+        try {
+            var psi = new ProcessStartInfo(Game, "--list-pads") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var pr = Process.Start(psi)) {
+                foreach (string line in pr.StandardOutput.ReadToEnd().Split('\n')) {
+                    string[] f = line.TrimEnd('\r').Split('\t');
+                    if (f.Length >= 2) padNames.Add(f[1]);
+                }
+                pr.WaitForExit();
+            }
+        } catch (Exception) { }
+    }
+
+    PlayerCfg NewPlayer(int i) {
+        var pc = new PlayerCfg { Mode = i == 0 ? "gamepad" : "off", Device = i == 0 ? "any" : "controller" + (i + 1) };
+        foreach (var a in actions) pc.Binds[a.Id] = new List<string>(a.Defaults);
+        return pc;
+    }
+
+    List<string> Binds(ActionInfo a) {
+        List<string> l;
+        if (!players[cur].Binds.TryGetValue(a.Id, out l)) { l = new List<string>(a.Defaults); players[cur].Binds[a.Id] = l; }
+        return l;
+    }
+
     void LoadControls() {
+        for (int i = 0; i < 4; i++) players[i] = NewPlayer(i);
         if (!File.Exists(ControlsFile)) return;
-        foreach (string line in File.ReadAllLines(ControlsFile)) {
-            if (line.StartsWith("#")) continue;
+        int pl = 0;   // lines before any [Player n] section (older files) are player 1's
+        foreach (string raw in File.ReadAllLines(ControlsFile)) {
+            string line = raw.Trim();
+            if (line.StartsWith("#") || line.Length == 0) continue;
+            if (line.StartsWith("[")) {
+                int n;
+                if (line.StartsWith("[Player ") && int.TryParse(line.Substring(8).TrimEnd(']'), out n) && n >= 1 && n <= 4) pl = n - 1;
+                continue;
+            }
             int eq = line.IndexOf('=');
             if (eq < 0) continue;
-            string id = line.Substring(0, eq).Trim();
-            foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) a.Bindings = SplitBindings(line.Substring(eq + 1));
+            string id = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+            if (id == "mode") { players[pl].Mode = Array.IndexOf(MODES, v) >= 0 ? v : "gamepad"; continue; }
+            if (id == "device") { players[pl].Device = v; continue; }
+            if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
+            foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) players[pl].Binds[a.Id] = SplitBindings(v);
         }
     }
 
@@ -235,23 +288,91 @@ class Launcher : Form {
         sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
         sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
         sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file for the defaults.");
-        string group = null;
-        foreach (var a in actions) {
-            if (a.Group != group) { group = a.Group; sb.AppendLine(); sb.AppendLine("# " + group); }
-            sb.AppendLine(a.Id + " = " + string.Join(", ", a.Bindings));
+        sb.AppendLine("# Each player: mode = off / gamepad / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
+        for (int i = 0; i < 4; i++) {
+            var pc = players[i];
+            sb.AppendLine();
+            sb.AppendLine("[Player " + (i + 1) + "]");
+            sb.AppendLine("mode = " + pc.Mode);
+            sb.AppendLine("device = " + pc.Device);
+            sb.AppendLine("nunchuk = " + (pc.Nunchuk ? "1" : "0"));
+            string group = null;
+            foreach (var a in actions) {
+                if (a.Group != group) { group = a.Group; sb.AppendLine(); sb.AppendLine("# " + group); }
+                List<string> l;
+                if (!pc.Binds.TryGetValue(a.Id, out l)) l = a.Defaults;
+                sb.AppendLine(a.Id + " = " + string.Join(", ", l));
+            }
         }
         File.WriteAllText(ControlsFile, sb.ToString());
     }
 
+    // the device choices for a mode: (value in controls.ini, label)
+    List<KeyValuePair<string, string>> Devices(string mode) {
+        var l = new List<KeyValuePair<string, string>>();
+        if (mode == "real") {
+            for (int i = 1; i <= 4; i++) l.Add(new KeyValuePair<string, string>("wiimote" + i, "Wii Remote " + i + " (paired in Windows)"));
+            return l;
+        }
+        l.Add(new KeyValuePair<string, string>("any", "Any device (keyboard, mouse and every controller)"));
+        l.Add(new KeyValuePair<string, string>("keyboard", "Keyboard and mouse"));
+        for (int i = 1; i <= 4; i++)
+            l.Add(new KeyValuePair<string, string>("controller" + i, "Controller " + i + (i <= padNames.Count ? ": " + padNames[i - 1] : " (not connected)")));
+        return l;
+    }
+
+    void ShowPlayer() {
+        filling = true;
+        var pc = players[cur];
+        int m = Array.IndexOf(MODES, pc.Mode);
+        modeBox.SelectedIndex = m < 0 ? 1 : m;
+        var devs = Devices(pc.Mode);
+        deviceBox.Items.Clear();
+        int sel = -1;
+        for (int i = 0; i < devs.Count; i++) { deviceBox.Items.Add(devs[i].Value); if (devs[i].Key == pc.Device) sel = i; }
+        if (sel < 0) { sel = pc.Mode == "real" ? Math.Min(cur, 3) : (cur == 0 ? 0 : Math.Min(cur + 2, devs.Count - 1)); pc.Device = devs[sel].Key; }
+        deviceBox.SelectedIndex = sel;
+        deviceBox.Enabled = pc.Mode != "off";
+        nunchukBox.Checked = pc.Nunchuk;
+        nunchukBox.Visible = pc.Mode == "wiimote";
+        modeHelp.Text =
+            pc.Mode == "gamepad" ? "Every action bindable; the game's Controls screen stays on the Nunchuk scheme (batting and pitching sideways)." :
+            pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator. Pick the scheme (Wii Remote, Nunchuk, sideways) in the game's Controls screen." :
+            pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
+                                "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :
+            "This player isn't playing.";
+        if (cur == 0) modeHelp.Text += " In netplay, everybody plays with their own Player 1 settings.";
+        filling = false;
+        FillList();
+    }
+
     TabPage ControlsPage() {
         var page = new TabPage("Controls");
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, Padding = new Padding(4, 6, 4, 0) };
+        playerBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
+        for (int i = 1; i <= 4; i++) playerBox.Items.Add("Player " + i);
+        modeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
+        modeBox.Items.AddRange(MODE_LABELS);
+        deviceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
+        nunchukBox = new CheckBox { Text = "Nunchuk plugged in", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        modeHelp = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 6, 3, 6) };
+        top.Controls.Add(playerBox, 0, 0);
+        top.Controls.Add(modeBox, 1, 0);
+        top.Controls.Add(new Label { Text = "Device", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, 0, 1);
+        top.Controls.Add(deviceBox, 1, 1);
+        top.Controls.Add(nunchukBox, 2, 1);
+        top.Controls.Add(modeHelp, 0, 2);
+        top.SetColumnSpan(modeHelp, 4);
+        playerBox.SelectedIndexChanged += (s, e) => { cur = playerBox.SelectedIndex; ShowPlayer(); };
+        modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; ShowPlayer(); SaveControls(); };
+        deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; SaveControls(); };
+        nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
         list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
         list.Columns.Add("Action", 300);
         list.Columns.Add("Bound to", 420);
         list.DoubleClick += (s, e) => AddBinding();
         list.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right && list.SelectedItems.Count > 0) ActionMenu().Show(list, e.Location); };
         list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) ClearSelected(); };
-        FillList();
 
         var help = new Label {
             Dock = DockStyle.Top, Height = 44, Padding = new Padding(4),
@@ -265,15 +386,17 @@ class Launcher : Form {
         clear.Click += (s, e) => ClearSelected();
         var reset = new Button { Text = "Reset all to defaults", AutoSize = true };
         reset.Click += (s, e) => {
-            if (MessageBox.Show("Put every action back to its default bindings?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            foreach (var a in actions) a.Bindings = new List<string>(a.Defaults);
+            if (MessageBox.Show("Put every one of Player " + (cur + 1) + "'s actions back to its default bindings?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            foreach (var a in actions) players[cur].Binds[a.Id] = new List<string>(a.Defaults);
             FillList();
             SaveControls();
         };
         buttons.Controls.AddRange(new Control[] { add, clear, reset });
         page.Controls.Add(list);
         page.Controls.Add(help);
+        page.Controls.Add(top);
         page.Controls.Add(buttons);
+        playerBox.SelectedIndex = 0;
         return page;
     }
 
@@ -283,11 +406,14 @@ class Launcher : Form {
         list.Items.Clear();
         list.Groups.Clear();
         var groups = new Dictionary<string, ListViewGroup>();
+        string mode = players[cur].Mode;
         foreach (var a in actions) {
+            if (mode == "off" || mode == "real") break;   /* nothing to bind */
+            if ((a.Group == WM_GROUP) != (mode == "wiimote")) continue;   /* each mode's own actions */
             ListViewGroup g;
             if (!groups.TryGetValue(a.Group, out g)) { g = new ListViewGroup(a.Group); groups[a.Group] = g; list.Groups.Add(g); }
             var pretty = new List<string>();
-            foreach (string b in a.Bindings) pretty.Add(Names.Pretty(b));
+            foreach (string b in Binds(a)) pretty.Add(Names.Pretty(b));
             var item = new ListViewItem(new[] { a.Label, pretty.Count > 0 ? string.Join(", ", pretty) : "(not bound)" }, g) { Tag = a };
             list.Items.Add(item);
         }
@@ -302,7 +428,7 @@ class Launcher : Form {
         if (a == null) return;
         using (var d = new CaptureDialog(a.Group + ": " + a.Label, Game)) {
             if (d.ShowDialog(this) != DialogResult.OK || d.Result == null) return;
-            if (!a.Bindings.Contains(d.Result)) a.Bindings.Add(d.Result);
+            if (!Binds(a).Contains(d.Result)) Binds(a).Add(d.Result);
         }
         FillList();
         SaveControls();
@@ -311,7 +437,7 @@ class Launcher : Form {
     void ClearSelected() {
         var a = Selected;
         if (a == null) return;
-        a.Bindings.Clear();
+        Binds(a).Clear();
         FillList();
         SaveControls();
     }
@@ -320,13 +446,13 @@ class Launcher : Form {
         var a = Selected;
         var m = new ContextMenuStrip();
         m.Items.Add("Add binding...", null, (s, e) => AddBinding());
-        if (a.Bindings.Count > 0) m.Items.Add(new ToolStripSeparator());
-        foreach (string b in a.Bindings.ToArray()) {
+        if (Binds(a).Count > 0) m.Items.Add(new ToolStripSeparator());
+        foreach (string b in Binds(a).ToArray()) {
             string bb = b;
-            m.Items.Add("Remove " + Names.Pretty(b), null, (s, e) => { a.Bindings.Remove(bb); FillList(); SaveControls(); });
+            m.Items.Add("Remove " + Names.Pretty(b), null, (s, e) => { Binds(a).Remove(bb); FillList(); SaveControls(); });
         }
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add("Reset to default", null, (s, e) => { a.Bindings = new List<string>(a.Defaults); FillList(); SaveControls(); });
+        m.Items.Add("Reset to default", null, (s, e) => { players[cur].Binds[a.Id] = new List<string>(a.Defaults); FillList(); SaveControls(); });
         m.Items.Add("Clear", null, (s, e) => ClearSelected());
         return m;
     }

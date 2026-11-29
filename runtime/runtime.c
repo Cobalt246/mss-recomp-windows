@@ -601,6 +601,7 @@ int main(int argc, char **argv) {
     /* for the launcher: print the next controller input as a binding / the bindable actions */
     if (argc > 1 && !strcmp(argv[1], "--capture-pad")) { int input_capture_main(void); return input_capture_main(); }
     if (argc > 1 && !strcmp(argv[1], "--list-actions")) { int input_list_main(void); return input_list_main(); }
+    if (argc > 1 && !strcmp(argv[1], "--list-pads")) { int input_list_pads_main(void); return input_list_pads_main(); }
     /* no arguments: the disc tools/setup.py extracted next to the executable (build/disc) */
     static char def_dol[1100], def_root[1024];
     char *def_argv[4] = {argv[0], def_dol, def_root, NULL};

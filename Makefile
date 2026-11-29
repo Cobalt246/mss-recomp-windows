@@ -17,7 +17,7 @@ PYTHON ?= python
 # more for deep guest call chains
 # (static: no MinGW runtime DLLs needed next to the .exe)
 LDFLAGS = -static -Wl,--stack,33554432
-LIBS = -lm -lpthread -lopengl32 -lwinmm -lgdi32 -lws2_32
+LIBS = -lm -lpthread -lopengl32 -lwinmm -lgdi32 -lws2_32 -lsetupapi
 MOD_LIBS = -static -lopengl32 -lpthread
 # SDL is loaded at run time: MSYS2's SDL2.dll (sdl2-compat) with the SDL3 it forwards to
 DLL_DIR = $(dir $(shell which gcc 2>/dev/null))

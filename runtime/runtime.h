@@ -38,32 +38,38 @@ typedef struct {
     int gesture;            /* 0 swing, 1 / 2 overhand throw (either sign) */
     float rest_y, rest_z;   /* resting gravity (flat: 0,1; pointing up: 1,0) */
 } HostPad;
-/* what one Wii Remote (+ Nunchuk) gives the game for one retrace: WPADRead's data. Built from the local
- * player's input each retrace; in netplay these are what the machines exchange (so it has fixed-size
- * fields only, and floats travel as their bits). */
+/* what one Wii Remote (+ Nunchuk) gives the game for one retrace: WPADRead's data, one per channel,
+ * built each retrace from that player's input (control modes: input.h). In netplay these are what the
+ * machines exchange (so fixed-size fields only, and floats travel as their bits). */
 typedef struct {
     u16 buttons;            /* WPAD_BUTTON_* including Nunchuk Z (0x2000) / C (0x4000) */
     s16 acc[3];             /* WPAD units, ~100 per g */
-    s8 nc_x, nc_y;          /* Nunchuk stick, -100..100 (+y up, as WPAD has it) */
+    s8 nc_x, nc_y;          /* Nunchuk stick, about -100..100 (+y up, as WPAD has it) */
     u8 flags;               /* WF_* */
-    u8 pad_;
-    float ir_x, ir_y;       /* pointer, -1..1 */
+    u8 mode;                /* the player's control mode (MODE_*): how the game's scheme questions are answered */
+    float ir_x, ir_y;       /* WF_IR: the pointer, -1..1 (emulated) */
+    s16 nc_acc[3];          /* WF_NCACC: Nunchuk accelerometer, WPAD units */
+    u16 dot[4][2];          /* WF_RAWIR: the IR camera's points (x 0..1023, y 0..767; x 1023 = none) */
 } WiiFrame;
-enum { WF_NUNCHUK = 1, WF_IR = 2, WF_PRESENT = 4 };
+enum { WF_NUNCHUK = 1, WF_IR = 2, WF_PRESENT = 4, WF_RAWIR = 8, WF_NCACC = 16 };
 extern WiiFrame g_wii[4];
+int wpad_channel_of(int pl);         /* the Wii Remote channel player pl's input drives (netplay: player 1's is ours) */
+/* a real Wii Remote paired with Windows (wiimote_hid.c) */
+int wiimote_hid_frame(int idx, WiiFrame *f);   /* this retrace's state; 0 if that remote isn't connected */
+void wiimote_hid_set(int idx, int rumble, int player);   /* motor and player LED */
 /* net.c: netplay (lockstep on WiiFrames) */
 int net_init(const char *dol_path);  /* RT_NET_HOST / RT_NET_JOIN: set up the session before boot; 0 = offline */
 int net_active(void);
 int net_local_channel(void);         /* the local player's remote (0 offline) */
-void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every channel's frame for this retrace */   /* this retrace's frame per channel (WF_PRESENT: a remote is connected) */
+void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every channel's frame for this retrace */
 /* controls.c: what the bound actions make the game read this tick */
 typedef struct {
     u16 buttons;            /* Wii Remote buttons */
     float nc_x, nc_y;       /* Nunchuk stick, -1..1 (+y down) */
     int nc_c, nc_z;
     float ptr_dx, ptr_dy;   /* pointer movement, -1..1 per tick (scaled by the caller) */
+    int shake;              /* start a swing / shake */
 } ControlsOut;
-extern ControlsOut g_ctl;
 int controls_own(void);             /* our control scheme (default) or the game's own (RT_CONTROLS=wii) */
 int controls_nunchuk(void);         /* a Nunchuk is attached */
 void controls_init(void);
@@ -75,7 +81,8 @@ int unlock_save_bytes(u8 *d, size_t len);
 void unlock_save_file(const char *path);
 void unlock_memory(void);
 void unlock_nand_root(char *root, size_t n);              /* gecko.c: run the enabled Gecko codes */
-void controls_tick(void);           /* turn this tick's bound actions into g_ctl */
+void controls_begin_tick(void);     /* once per retrace, before the players' remotes */
+void controls_tick(int pl, int ch, ControlsOut *out);   /* mode 1: player pl's actions for the remote on channel ch */
 /* the game's Wii button icons, which glyphs.c redraws with the bound inputs */
 enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_SHAKE, GI_COUNT };
 int controls_glyph_actions(int icon, int out[4]);   /* the actions an icon stands for now (Action ids) */

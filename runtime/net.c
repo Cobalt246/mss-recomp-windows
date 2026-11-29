@@ -45,7 +45,7 @@ typedef int SOCKET;
 #define CLOSESOCK close
 #endif
 
-#define NET_VERSION 1
+#define NET_VERSION 2   /* 2: WiiFrames carry the control mode, raw IR points and Nunchuk motion */
 #define MAGIC 0x4E53534Du   /* "MSSN" */
 #define MAXP 4
 #define RING 512            /* retraces of frames kept per player */
@@ -511,6 +511,7 @@ static void neutral(WiiFrame *f) {
     memset(f, 0, sizeof *f);
     f->flags = WF_PRESENT | WF_NUNCHUK | WF_IR;
     f->acc[2] = 100;
+    f->mode = 1;   /* MODE_GAMEPAD, the same on every machine */
 }
 
 static void *net_thread(void *arg);

@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "platform.h"
 #include "names.h"
 
 #define HLE(name) void FN_##name(CPU *c)
@@ -116,7 +117,7 @@ static void write_default_setting(const char *path) {
 void ios_init(void) {
     const char *r = ENV("RT_NAND");
     if (r) snprintf(nand_root, sizeof nand_root, "%s", r);
-    else snprintf(nand_root, sizeof nand_root, "%s/.local/share/mss-recomp/nand", ENV("HOME") ? ENV("HOME") : ".");
+    else snprintf(nand_root, sizeof nand_root, "%s/nand", plat_data_dir());
     char p[700];
     host_path("/shared2/sys", p, sizeof p);
     mkdirs(p);
@@ -280,7 +281,24 @@ static s32 fs_ioctl(Fd *f, u32 cmd, u32 in, u32 inlen, u32 out, u32 outlen) {
         gpath(in + 64, p2);
         host_path(p, hp, sizeof hp);
         host_path(p2, hp2, sizeof hp2);
-        return rename(hp, hp2) ? FS_NOEXISTS : 0;
+        /* the destination is replaced, as IOS does; open handles on the file follow it (Windows
+         * can't rename a file the C runtime holds open, so they are closed and reopened around it) */
+        long pos[32];
+        for (int i = 0; i < 32; i++)
+            if (fds[i].used && fds[i].kind == 2 && !strcmp(fds[i].path, p)) {
+                pos[i] = ftell(fds[i].f);
+                fclose(fds[i].f);
+                fds[i].f = NULL;
+            }
+        int r = plat_rename(hp, hp2);
+        for (int i = 0; i < 32; i++)
+            if (fds[i].used && fds[i].kind == 2 && !fds[i].f) {
+                if (!r) snprintf(fds[i].path, sizeof fds[i].path, "%s", p2);
+                fds[i].f = fopen(r ? hp : hp2, (fds[i].mode & 2) ? "r+b" : "rb");
+                if (fds[i].f) fseek(fds[i].f, pos[i], SEEK_SET);
+            }
+        LOG("fs: rename %s -> %s = %d\n", p, p2, r);
+        return r ? FS_NOEXISTS : 0;
     }
     case 11: {   /* GETFILESTATS (on a file descriptor) */
         if (!f || f->kind != 2) return IPC_EINVAL;

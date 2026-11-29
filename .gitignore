@@ -2,3 +2,12 @@
 build/
 *.dol
 *.o
+# your game (disc images) and downloaded tools: never commit
+*.wbfs
+*.iso
+*.rvz
+*.ciso
+*.gcz
+*.wia
+tools/dtk
+tools/dtk.exe

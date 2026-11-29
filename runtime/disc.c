@@ -1,14 +1,12 @@
 /* The game disc, served from an extracted filesystem (dtk disc extract): disc offsets are mapped
  * to files through the partition's FST, exactly as the drive would see them. */
-#include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include "runtime.h"
+#include "platform.h"
 
-typedef struct { u64 off, size; char *path; int fd; } Region;   /* fd: opened on first read, kept */
+typedef struct { u64 off, size; char *path; intptr_t fd; } Region;   /* fd: opened on first read, kept */
 static Region *regions;
 static int nregions, cap;
 static u8 *fst;
@@ -112,16 +110,15 @@ u32 disc_read(u64 off, u32 dst, u32 len) {
             return done;
         }
         u32 n = (u32)((r->off + r->size - o) < (len - done) ? (r->off + r->size - o) : (len - done));
-        if (r->fd < 0 && (r->fd = open(r->path, O_RDONLY | O_CLOEXEC)) < 0) {
+        if (r->fd < 0 && (r->fd = plat_open_ro(r->path)) < 0) {
             fprintf(stderr, "disc: cannot open %s\n", r->path);
             return done;
         }
-        /* pread until complete: signals (profiler, timers) can cut a read short */
+        /* read until complete: a read may come back short */
         u32 got = 0;
         while (got < n) {
-            ssize_t k = pread(r->fd, MEM + dst + done + got, n - got, (off_t)(o - r->off + got));
+            long long k = plat_pread(r->fd, MEM + dst + done + got, n - got, o - r->off + got);
             if (k > 0) got += (u32)k;
-            else if (k < 0 && errno == EINTR) continue;
             else break;
         }
         if (got < n) memset(MEM + dst + done + got, 0, n - got);

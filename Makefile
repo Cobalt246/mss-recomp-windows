@@ -1,39 +1,78 @@
-# Recompiled Mario Super Sluggers for Linux.
-#   make GEN    regenerate C from the game's main.dol (needs ../repo/orig and symbols)
-#   make        build build/mss
-DOL ?= ../repo/orig/RMBE01/sys/main.dol
-SYMBOLS ?= ../repo/config/RMBE01/symbols.txt
+# Recompiled Mario Super Sluggers for Linux and Windows.
+#   make GAME=<disc.wbfs|.iso>   everything from your disc image: extract it, make symbols, recompile, build
+#   make GEN                     redo the setup step only (uses build/disc, or GAME=)
+#   make                         build build/mss (build/mss.exe on Windows)
+# Windows: build from an MSYS2 UCRT64 shell (gcc, make, SDL2: see README).
 CC = gcc
 OPT ?= -O2
 EXTRA ?=
 # `make EXTRA=-DTRACE` builds the debug variant (function tracing, profiles, coverage, call logs)
 CFLAGS = $(OPT) -g0 -fno-strict-aliasing -fwrapv -ffp-contract=off -w -Iruntime -Ibuild/gen $(EXTRA)
 
+ifneq ($(filter Windows_NT,$(OS))$(findstring MINGW,$(shell uname -s 2>/dev/null)),)
+EXE = .exe
+SO = dll
+PYTHON ?= python
+# the game thread runs guest code on the main thread's stack: give it the 8 MiB Linux gives it, and
+# more for deep guest call chains
+# (static: no MinGW runtime DLLs needed next to the .exe)
+LDFLAGS = -static -Wl,--stack,33554432
+LIBS = -lm -lpthread -lopengl32 -lwinmm
+MOD_LIBS = -static -lopengl32 -lpthread
+# SDL is loaded at run time: MSYS2's SDL2.dll (sdl2-compat) with the SDL3 it forwards to
+DLL_DIR = $(dir $(shell which gcc 2>/dev/null))
+RUNTIME_DLLS = $(addprefix build/,$(notdir $(wildcard $(addprefix $(DLL_DIR),SDL2.dll SDL3.dll libiconv-2.dll))))
+else
+EXE =
+SO = so
+PYTHON ?= python3
+LDFLAGS =
+LIBS = -lm -lpthread -lEGL -lGL -ldl
+MOD_LIBS = -lm -lGL
+endif
+
 GEN_SRC = $(wildcard build/gen/gen_*.c)
 GEN_OBJ = $(GEN_SRC:build/gen/%.c=build/obj/%.o)
 RT_SRC = $(wildcard runtime/*.c)
 RT_OBJ = $(RT_SRC:runtime/%.c=build/obj/rt_%.o)
 
-build/mss: $(GEN_OBJ) $(RT_OBJ) build/obj/functab.o
-	$(CC) -o $@ $^ -lm -lpthread -lEGL -lGL -ldl
+all: build/mss$(EXE) $(RUNTIME_DLLS)
+
+# one step from a disc image (setup.py skips whatever is already done), then the build itself in a
+# fresh make so it sees the generated sources
+ifdef GAME
+.DEFAULT_GOAL := game
+endif
+game:
+	$(PYTHON) tools/setup.py "$(GAME)"
+	$(MAKE) all
+.PHONY: game
+
+build/mss$(EXE): $(GEN_OBJ) $(RT_OBJ) build/obj/functab.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+# Windows: the SDL DLLs next to the .exe, so build/ runs outside the MSYS2 shell too
+build/%.dll: $(DLL_DIR)%.dll
+	cp "$<" $@
 
 build/obj/%.o: build/gen/%.c runtime/cpu.h | build/obj
 	$(CC) $(CFLAGS) -c $< -o $@
-build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h | build/obj
+build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h runtime/platform.h runtime/glapi.h $(wildcard build/gen/names.h) | build/obj
 	$(CC) $(CFLAGS) -W -Wall -c $< -o $@
 build/obj:
 	mkdir -p $@
 
 GEN:
-	python3 tools/ppcrecomp.py $(DOL) $(SYMBOLS) build/gen --names tools/ref_names.txt
+	$(PYTHON) tools/setup.py --force-gen "$(or $(GAME),build/disc)"
 
-.PHONY: GEN
+.PHONY: all GEN
 
-# example mods (mods/*.c -> build/mods/*.so); load with RT_MODS=build/mods/x.so or copy to
-# ~/.local/share/mss-recomp/mods/
+# example mods (mods/*.c -> build/mods/*.so, or *.dll on Windows); load with RT_MODS=build/mods/x.so
+# (on Windows RT_MODS=build/mods/x.dll, several separated by ';') or copy them to the mods folder:
+# ~/.local/share/mss-recomp/mods/ (Linux) or %APPDATA%\mss-recomp\mods (Windows)
 MOD_SRC = $(wildcard mods/*.c)
-mods: $(MOD_SRC:mods/%.c=build/mods/%.so)
-build/mods/%.so: mods/%.c runtime/mod_api.h runtime/cpu.h
+mods: $(MOD_SRC:mods/%.c=build/mods/%.$(SO))
+build/mods/%.$(SO): mods/%.c runtime/mod_api.h runtime/cpu.h
 	@mkdir -p build/mods
-	$(CC) -O2 -shared -fPIC -Iruntime -o $@ $< -lm -lGL
+	$(CC) -O2 -shared -fPIC -Iruntime -o $@ $< $(MOD_LIBS)
 .PHONY: mods

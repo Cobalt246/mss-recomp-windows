@@ -1,6 +1,7 @@
 /* Host sampling profiler (RT_HOSTPROF=file): every 1 ms of the guest thread's CPU time records the
  * interrupted instruction pointer; the raw addresses (plus the library map) are written out at the
  * RT_DUMP_AFTER dump (or on demand) and resolved offline with tools/hostprof.py. */
+#ifndef _WIN32
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdio.h>
@@ -73,3 +74,12 @@ void hostprof_dump(void) {
     if (m) fclose(m);
     fclose(f);
 }
+#else
+#include <stdio.h>
+#include "runtime.h"
+/* Windows: the sampling profiler relies on Linux per-thread CPU timers and signals */
+void hostprof_start(void) {
+    if (ENV("RT_HOSTPROF")) fprintf(stderr, "hostprof: RT_HOSTPROF is Linux-only\n");
+}
+void hostprof_dump(void) {}
+#endif

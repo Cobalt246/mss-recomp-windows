@@ -3,6 +3,7 @@
  * instruction pointer, guest address) by faulting, unprotecting and single-stepping, then the page is
  * protected again. Results go to RT_WATCH_OUT (default watch.txt) at exit, resolved with
  * tools/hostprof.py-style nm lookup by tools/watch.py. */
+#ifndef _WIN32
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdio.h>
@@ -79,3 +80,14 @@ void watch_tick(u64 ticks) {
     mprotect(w_page, 4096, PROT_NONE);
     fprintf(stderr, "watch: armed %08X+%X at tick %llu\n", w_addr, w_len, (unsigned long long)ticks);
 }
+#else
+#include <stdio.h>
+#include "runtime.h"
+/* Windows: the watchpoint tool relies on POSIX signals and mprotect */
+void watch_dump(void) {}
+void watch_tick(u64 ticks) {
+    (void)ticks;
+    static int warned;
+    if (ENV("RT_WATCH") && !warned++) fprintf(stderr, "watch: RT_WATCH is Linux-only\n");
+}
+#endif

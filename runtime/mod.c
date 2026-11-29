@@ -1,13 +1,13 @@
 /* Native mod loader and function hooks (see mod_api.h). Generated functions check one bit of
  * g_hookbits at entry (FN_ENTER); only hooked functions take the slow path through mod_enter. */
 #include <dirent.h>
-#include <dlfcn.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "runtime.h"
 #include "mod_api.h"
+#include "platform.h"
 
 u8 g_hookbits[1 << 19];   /* one bit per instruction word of 0x80000000..0x80FFFFFF */
 
@@ -67,7 +67,7 @@ static void a_w8(u32 a, u8 v) { mw8(a, v); }
 static void a_wf(u32 a, float f) { u32 v; memcpy(&v, &f, 4); mw32(a, v); }
 
 static u32 a_sym(const char *name) {
-    FILE *f = fopen(NAMES_PATH, "r");
+    FILE *f = rt_open_names();
     char line[512];
     u32 found = 0;
     while (f && !found && fgets(line, sizeof line, f)) {
@@ -110,9 +110,9 @@ static const MssApi api = {
 };
 
 static void load_one(const char *path) {
-    void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    if (!h) { fprintf(stderr, "mod: %s\n", dlerror()); return; }
-    int (*init)(const MssApi *) = (int (*)(const MssApi *))dlsym(h, "mss_mod_init");
+    void *h = plat_dlopen(path);
+    if (!h) { fprintf(stderr, "mod: %s\n", plat_dlerror()); return; }
+    int (*init)(const MssApi *) = (int (*)(const MssApi *))plat_dlsym(h, "mss_mod_init");
     if (!init) { fprintf(stderr, "mod: %s has no mss_mod_init\n", path); return; }
     MssApi a = api;
     a.mem = MEM;
@@ -129,16 +129,17 @@ void mods_load(void) {
     if (list) {
         char buf[4096];
         snprintf(buf, sizeof buf, "%s", list);
-        for (char *p = strtok(buf, ":"); p; p = strtok(NULL, ":")) load_one(p);
+        for (char *p = strtok(buf, PLAT_PATH_SEP); p; p = strtok(NULL, PLAT_PATH_SEP)) load_one(p);
         return;
     }
     char dir[512];
-    snprintf(dir, sizeof dir, "%s/.local/share/mss-recomp/mods", ENV("HOME") ? ENV("HOME") : ".");
+    snprintf(dir, sizeof dir, "%s/mods", plat_data_dir());
     DIR *d = opendir(dir);
     struct dirent *e;
     while (d && (e = readdir(d))) {
         size_t l = strlen(e->d_name);
-        if (l > 3 && !strcmp(e->d_name + l - 3, ".so")) {
+        size_t xl = strlen(PLAT_MOD_EXT);
+        if (l > xl && !strcmp(e->d_name + l - xl, PLAT_MOD_EXT)) {
             char p[1024];
             snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
             load_one(p);

@@ -14,7 +14,12 @@
 #include <time.h>
 #include <pthread.h>
 #include <signal.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>   /* coroutines are fibers */
+#else
 #include <ucontext.h>
+#endif
 #include "runtime.h"
 #include "names.h"
 #include "gpu.h"
@@ -24,7 +29,11 @@
 typedef struct Co {
     u32 ctx;          /* guest OSContext this coroutine runs */
     int dead;
+#ifdef _WIN32
+    void *fiber;
+#else
     ucontext_t uc;
+#endif
     CPU cpu;
     void *stack;
 } Co;
@@ -71,6 +80,9 @@ static void co_entry(void) {
     fprintf(stderr, "thread %08X: OSExitThread returned\n", x);
     abort();
 }
+#ifdef _WIN32
+static void WINAPI fiber_entry(void *arg) { (void)arg; co_entry(); }
+#endif
 
 static void switch_to(Co *n) {
     Co *o = cur;
@@ -79,10 +91,18 @@ static void switch_to(Co *n) {
     if (o != &main_co && o->ctx && (mr16(o->ctx + 0x2C8) == 8 || mr16(o->ctx + 0x2C8) == 0))
         o->dead = 1;
     cur = n;
+#ifdef _WIN32
+    if (!main_co.fiber && !(main_co.fiber = ConvertThreadToFiberEx(NULL, FIBER_FLAG_FLOAT_SWITCH))) {
+        fprintf(stderr, "ConvertThreadToFiber failed (error %lu)\n", GetLastError());
+        abort();
+    }
+    SwitchToFiber(n->fiber);
+#else
     if (swapcontext(&o->uc, &n->uc)) {
         perror("swapcontext");
         abort();
     }
+#endif
     static u32 spr[1024];
     memcpy(spr, g_cpu.spr, sizeof spr);   /* SPRs (HID2, DMA, ...) belong to the processor */
     g_cpu = o->cpu;   /* resumed */
@@ -96,16 +116,28 @@ static Co *new_co(u32 ctx) {
     if (!n) {
         if (nco == MAX_CO) { fprintf(stderr, "too many guest threads\n"); abort(); }
         n = calloc(1, sizeof *n);
+#ifndef _WIN32
         n->stack = malloc(CO_STACK);
+#endif
         coro[nco++] = n;
     }
     n->ctx = ctx;
     n->dead = 0;
+#ifdef _WIN32
+    /* a reused coroutine starts over on a fresh fiber (the old one is parked and never resumes) */
+    if (n->fiber) DeleteFiber(n->fiber);
+    n->fiber = CreateFiberEx(64 << 10, CO_STACK, FIBER_FLAG_FLOAT_SWITCH, fiber_entry, NULL);
+    if (!n->fiber) {
+        fprintf(stderr, "CreateFiber failed (error %lu)\n", GetLastError());
+        abort();
+    }
+#else
     getcontext(&n->uc);
     n->uc.uc_stack.ss_sp = n->stack;
     n->uc.uc_stack.ss_size = CO_STACK;
     n->uc.uc_link = NULL;
     makecontext(&n->uc, co_entry, 0);
+#endif
     return n;
 }
 
@@ -441,7 +473,11 @@ void rt_timer_start(void) {
     }
     if (ENV("RT_NO_ASYNC"))
         return;   /* debugging: interrupts only at OS safe points */
+#ifdef SIGUSR1
     signal(SIGUSR1, on_usr1);
+#else
+    (void)on_usr1;   /* Windows has no SIGUSR1: use RT_DUMP_AFTER=<s> for a thread dump */
+#endif
     pthread_t t;
     pthread_create(&t, NULL, timer_thread, NULL);
 }

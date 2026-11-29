@@ -1,18 +1,25 @@
 /* Host runtime for the recompiled game: guest memory, boot, CPU services. */
 #define _GNU_SOURCE
-#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <mmsystem.h>
+#else
+#include <fcntl.h>
 #include <ucontext.h>
 #include <execinfo.h>
-#include <stdlib.h>
 #include <sys/mman.h>
-#include <time.h>
 #include <unistd.h>
+#endif
 
 #include "cpu.h"
 #include "runtime.h"
 #include "gpu.h"
+#include "platform.h"
 
 u8 *MEM;
 
@@ -21,6 +28,59 @@ extern const u32 g_fn_addr[];
 extern const GuestFn g_fn_ptr[];
 
 /* ---------------------------------------------------------------- memory */
+
+#ifdef _WIN32
+/* The same layout as below, built from placeholders (Windows 10 1803+): reserve 4 GiB as one
+ * placeholder, split it at each region, then map the MEM1 / MEM2 sections (pagefile-backed, so
+ * every mirror shares the same pages) or plain committed memory into the pieces. */
+typedef PVOID(WINAPI *VirtualAlloc2Fn)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, void *, ULONG);
+typedef PVOID(WINAPI *MapViewOfFile3Fn)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, void *, ULONG);
+static VirtualAlloc2Fn VirtualAlloc2_;
+static MapViewOfFile3Fn MapViewOfFile3_;
+
+static void win_die(const char *what) {
+    fprintf(stderr, "%s failed (error %lu)\n", what, GetLastError());
+    exit(1);
+}
+static void split(u32 guest, size_t size) {
+    if (!VirtualFree(MEM + guest, size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER)) win_die("split guest placeholder");
+}
+static void map_shared(HANDLE section, u32 guest, size_t size) {
+    split(guest, size);
+    if (!MapViewOfFile3_(section, GetCurrentProcess(), MEM + guest, 0, size, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, NULL, 0))
+        win_die("map guest memory");
+}
+static void map_anon(u32 guest, size_t size) {
+    split(guest, size);
+    if (!VirtualAlloc2_(GetCurrentProcess(), MEM + guest, size, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, NULL, 0))
+        win_die("commit guest memory");
+}
+static HANDLE section(u32 size) {
+    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, size, NULL);
+    if (!h) win_die("CreateFileMapping");
+    return h;
+}
+static void mem_init(void) {
+    HMODULE kb = GetModuleHandleA("kernelbase.dll");
+    VirtualAlloc2_ = kb ? (VirtualAlloc2Fn)GetProcAddress(kb, "VirtualAlloc2") : NULL;
+    MapViewOfFile3_ = kb ? (MapViewOfFile3Fn)GetProcAddress(kb, "MapViewOfFile3") : NULL;
+    if (!VirtualAlloc2_ || !MapViewOfFile3_) {
+        fprintf(stderr, "this needs Windows 10 version 1803 or newer (VirtualAlloc2 / MapViewOfFile3)\n");
+        exit(1);
+    }
+    MEM = VirtualAlloc2_(GetCurrentProcess(), NULL, 1ull << 32, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0);
+    if (!MEM) win_die("reserve 4 GiB");
+    HANDLE m1 = section(MEM1_SIZE), m2 = section(MEM2_SIZE);
+    map_shared(m1, 0x00000000u, MEM1_SIZE);
+    map_shared(m2, 0x10000000u, MEM2_SIZE);
+    map_shared(m1, 0x80000000u, MEM1_SIZE);
+    map_shared(m2, 0x90000000u, MEM2_SIZE);
+    map_shared(m1, 0xC0000000u, MEM1_SIZE);
+    map_anon(0xCC000000u, 0x02000000);   /* hardware registers */
+    map_shared(m2, 0xD0000000u, MEM2_SIZE);
+    map_anon(0xE0000000u, 0x00010000);   /* locked L1 data cache (16 KiB, rounded up to the 64 KiB granularity) */
+}
+#else
 
 static void map_shared(int fd, u32 guest, size_t size) {
     if (mmap(MEM + guest, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
@@ -59,6 +119,7 @@ static void mem_init(void) {
     map_anon(0xCC000000u, 0x02000000);   /* Flipper-era (0xCC00xxxx) and Hollywood (0xCD00xxxx, 0xCD80xxxx) registers */
     map_anon(0xE0000000u, 0x00004000);   /* locked L1 data cache */
 }
+#endif
 
 /* ---------------------------------------------------------------- boot */
 
@@ -146,6 +207,17 @@ void call_indirect(CPU *c, u32 addr) {
     f(c);
 }
 
+/* build/gen/names.txt from the source tree, else gen/names.txt next to the executable */
+FILE *rt_open_names(void) {
+    FILE *f = fopen(NAMES_PATH, "r");
+    if (!f) {
+        char p[1200];
+        snprintf(p, sizeof p, "%s/gen/names.txt", plat_exe_dir());
+        f = fopen(p, "r");
+    }
+    return f;
+}
+
 const char *fn_name(u32 addr) {
     static char *names[1 << 16];
     static int loaded;
@@ -153,7 +225,7 @@ const char *fn_name(u32 addr) {
     static int n;
     if (!loaded) {
         loaded = 1;
-        FILE *f = fopen(NAMES_PATH, "r");
+        FILE *f = rt_open_names();
         char line[512];
         while (f && n < (1 << 16) && fgets(line, sizeof line, f)) {
             char nm[480] = "";
@@ -200,9 +272,7 @@ u32 ppc_mftb(CPU *c, int upper) {
         struct timespec rt, mono;
         clock_gettime(CLOCK_REALTIME, &rt);
         clock_gettime(CLOCK_MONOTONIC, &mono);
-        struct tm lt;
-        localtime_r(&rt.tv_sec, &lt);
-        epoch_offset = ((u64)(rt.tv_sec + lt.tm_gmtoff) - 946684800ull - (u64)mono.tv_sec) * TB_CLOCK;
+        epoch_offset = ((u64)(rt.tv_sec + plat_gmtoff(rt.tv_sec)) - 946684800ull - (u64)mono.tv_sec) * TB_CLOCK;
     }
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -479,6 +549,26 @@ static void on_quit_signal(int sig) {
     g_irq_pending = 1;
 }
 
+#ifdef _WIN32
+/* a crash the program doesn't handle itself (GL drivers raise and catch their own exceptions, so
+ * only unhandled ones are reported) */
+static LONG WINAPI on_crash(EXCEPTION_POINTERS *ep) {
+    EXCEPTION_RECORD *er = ep->ExceptionRecord;
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
+        u8 *a = (u8 *)er->ExceptionInformation[1];
+        if (a >= MEM && a < MEM + (1ull << 32))
+            fprintf(stderr, "guest memory fault at %08X\n", (u32)(a - MEM));
+        else
+            fprintf(stderr, "host fault at %p\n", (void *)a);
+    } else
+        fprintf(stderr, "host exception %08lX\n", (unsigned long)er->ExceptionCode);
+    fprintf(stderr, "host rip %llx rsp %llx (binary base %p; resolve with addr2line -e build/mss.exe -f <rip-base+0x140000000>)\n",
+            (unsigned long long)ep->ContextRecord->Rip, (unsigned long long)ep->ContextRecord->Rsp, (void *)GetModuleHandleA(NULL));
+    rt_backtrace();
+    fflush(NULL);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#else
 static void on_segv(int sig, siginfo_t *si, void *uc) {
     u8 *a = (u8 *)si->si_addr;
     if (a >= MEM && a < MEM + (1ull << 32))
@@ -498,16 +588,35 @@ static void on_segv(int sig, siginfo_t *si, void *uc) {
     raise(sig);
 }
 
+#endif
+
 int main(int argc, char **argv) {
+    /* no arguments: the disc tools/setup.py extracted next to the executable (build/disc) */
+    static char def_dol[1100], def_root[1024];
+    char *def_argv[4] = {argv[0], def_dol, def_root, NULL};
     if (argc < 2) {
-        fprintf(stderr, "usage: %s <main.dol> [disc root]\n", argv[0]);
-        return 1;
+        snprintf(def_root, sizeof def_root, "%s/disc", plat_exe_dir());
+        snprintf(def_dol, sizeof def_dol, "%s/sys/main.dol", def_root);
+        FILE *f = fopen(def_dol, "rb");
+        if (!f) {
+            fprintf(stderr, "usage: %s [<main.dol> <disc root>]\n"
+                            "(with no arguments it runs %s, made by `make GAME=<your disc image>`)\n", argv[0], def_root);
+            return 1;
+        }
+        fclose(f);
+        argc = 3;
+        argv = def_argv;
     }
+#ifdef _WIN32
+    SetUnhandledExceptionFilter(on_crash);
+    timeBeginPeriod(1);   /* 1 ms sleeps: the timer thread and VI pacing need them */
+#else
     struct sigaction sa = {0};
     sa.sa_sigaction = on_segv;
     sa.sa_flags = SA_SIGINFO;
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
+#endif
     signal(SIGTERM, on_quit_signal);
     signal(SIGINT, on_quit_signal);
     mem_init();

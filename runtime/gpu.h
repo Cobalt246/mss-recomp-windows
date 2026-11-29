@@ -42,6 +42,7 @@ void gfx_init(void);
 void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx);   /* fill writes the n vertices */
 void gfx_efb_copy(u32 cmd);
 void gfx_flush(void);
+void gfx_batch_flush(void);
 void gfx_load_tlut(void);
 void gfx_present(int sx, int sy, int sw, int sh);
 

@@ -5,11 +5,11 @@
  * texture matrices from XF memory), the two lighting channels and texture-coordinate generation;
  * the fragment stage evaluates the TEV stages, alpha test and fog. EFB copies become textures
  * (looked up by guest address) or, for the XFB, a presented frame. */
-#define GL_GLEXT_PROTOTYPES
+#include "glapi.h"
+#ifndef _WIN32
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
-#include <GL/gl.h>
-#include <GL/glext.h>
+#endif
 #include <stdarg.h>
 #include <stddef.h>
 #include <math.h>
@@ -34,6 +34,10 @@ static u64 draws, verts_total;
 
 /* ---------------------------------------------------------------- headless context */
 
+#ifdef _WIN32
+int window_hidden_context(void);   /* window.c: an invisible SDL window's context */
+static int ctx_init(void) { return window_hidden_context(); }
+#else
 static int ctx_init(void) {
     PFNEGLGETPLATFORMDISPLAYEXTPROC gpd = (void *)eglGetProcAddress("eglGetPlatformDisplayEXT");
     EGLDisplay d = gpd ? gpd(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL) : EGL_NO_DISPLAY;
@@ -46,6 +50,7 @@ static int ctx_init(void) {
     EGLContext ctx = eglCreateContext(d, NULL, EGL_NO_CONTEXT, attr);
     return ctx && eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx);
 }
+#endif
 
 /* ---------------------------------------------------------------- vertices */
 
@@ -1043,6 +1048,13 @@ static struct timespec g_start;
  * (frames repeat while the game holds one), so playback speed is what a player would see */
 #define VID_W 640
 #define VID_H 480
+#ifdef _WIN32
+#define VIDEO_Q "\""      /* cmd.exe quoting, and a binary pipe (text mode would expand \n bytes) */
+#define VIDEO_MODE "wb"
+#else
+#define VIDEO_Q "'"
+#define VIDEO_MODE "w"
+#endif
 static void record_video(int sx, int sy, int sw, int sh) {
     static FILE *pipe_;
     static int failed;
@@ -1053,9 +1065,9 @@ static void record_video(int sx, int sy, int sw, int sh) {
     if (!pipe_) {
         char cmd[1024];
         snprintf(cmd, sizeof cmd, "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r 60 -i - "
-                 "-vf vflip,scale=%d:480 -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p '%s'", VID_W, VID_H,
+                 "-vf vflip,scale=%d:480 -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p " VIDEO_Q "%s" VIDEO_Q, VID_W, VID_H,
                  ((int)lroundf(480 * g_aspect_k * (g_widescreen ? 16.0f / 9.0f : 4.0f / 3.0f)) + 1) & ~1, out);
-        if (!(pipe_ = popen(cmd, "w"))) { failed = 1; return; }
+        if (!(pipe_ = popen(cmd, VIDEO_MODE))) { failed = 1; return; }
     }
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -1153,9 +1165,9 @@ void gfx_present(int sx, int sy, int sw, int sh) {
     int every = ENV("RT_FRAMES_EVERY") ? atoi(ENV("RT_FRAMES_EVERY")) : 60;
     if (sw > EFB_W - sx) sw = EFB_W - sx;
     if (sh > EFB_H - sy) sh = EFB_H - sy;
-    static long ffrom = -2, fto;
-    if (ffrom == -2) { ffrom = ENV("RT_FRAMES_FROM") ? atol(ENV("RT_FRAMES_FROM")) : 0; fto = ENV("RT_FRAMES_TO") ? atol(ENV("RT_FRAMES_TO")) : 1L << 40; }
-    if (dir && every > 0 && g_gpu.frames % every == 0 && (long)g_gpu.frames >= ffrom && (long)g_gpu.frames <= fto) {
+    static long long ffrom = -2, fto;   /* long long: `long` is 32-bit on Windows */
+    if (ffrom == -2) { ffrom = ENV("RT_FRAMES_FROM") ? atoll(ENV("RT_FRAMES_FROM")) : 0; fto = ENV("RT_FRAMES_TO") ? atoll(ENV("RT_FRAMES_TO")) : 1LL << 40; }
+    if (dir && every > 0 && g_gpu.frames % every == 0 && (long long)g_gpu.frames >= ffrom && (long long)g_gpu.frames <= fto) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, efb_fbo);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         if (!frame_rgba) frame_rgba = malloc((size_t)EW * EH * 4);

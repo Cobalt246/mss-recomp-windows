@@ -1,5 +1,6 @@
 /* Mod API: native mods are shared libraries loaded at startup (RT_MODS=a.so:b.so, or every .so in
- * ~/.local/share/mss-recomp/mods/). Each exports
+ * ~/.local/share/mss-recomp/mods/; on Windows RT_MODS=a.dll;b.dll, or every .dll in
+ * %APPDATA%\mss-recomp\mods\). Each exports
  *
  *     int mss_mod_init(const MssApi *api);   // return 0 on success
  *

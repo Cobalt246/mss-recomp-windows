@@ -104,7 +104,8 @@ static void *gpu_main(void *arg) {
             atomic_store_explicit(&gpu_sleeping, 1, memory_order_release);
             pthread_mutex_lock(&gpu_mu);
             if (atomic_load_explicit(&ring_w, memory_order_acquire) == r) {
-                struct timespec until = now;
+                struct timespec until;   /* the condition variable's clock is CLOCK_REALTIME */
+                clock_gettime(CLOCK_REALTIME, &until);
                 until.tv_nsec += 4000000;
                 if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
                 pthread_cond_timedwait(&gpu_cv, &gpu_mu, &until);   /* also wakes for window polling */

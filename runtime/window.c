@@ -10,14 +10,12 @@
  * Gamepads: A/B = A/B, X/Y = 1/2, Start/Back/Guide = +/-/HOME, d-pad or left stick = d-pad,
  * right stick = pointer, RT/RB = swing / pull up, LT = throw
  *   Esc              quit */
-#define GL_GLEXT_PROTOTYPES
-#include <GL/gl.h>
-#include <GL/glext.h>
-#include <dlfcn.h>
+#include "glapi.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "runtime.h"
+#include "platform.h"
 #include "gpu.h"
 
 static void *sdl, *win;
@@ -32,6 +30,7 @@ static const u8 *(*SDL_GetKeyboardState_)(int *);
 static u32 (*SDL_GetMouseState_)(int *, int *);
 static void (*SDL_GetWindowSize_)(void *, int *, int *);
 static const char *(*SDL_GetError_)(void);
+static void *(*SDL_GL_GetProcAddress_)(const char *);
 /* game controllers (optional: resolved separately so a missing symbol doesn't disable the window) */
 static int (*SDL_NumJoysticks_)(void);
 static int (*SDL_IsGameController_)(int);
@@ -42,7 +41,7 @@ static short (*SDL_GameControllerGetAxis_)(void *, int);
 static const char *(*SDL_GameControllerName_)(void *);
 static void (*SDL_GameControllerUpdate_)(void);
 
-#define SYM(n) (*(void **)&n##_ = dlsym(sdl, #n))
+#define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
 
 /* SDL's global init isn't safe to run concurrently: video (GPU thread) and audio (game thread)
  * initialise under this lock */
@@ -56,13 +55,14 @@ int gfx_window_init(int w, int h) {
     return r;
 }
 static int window_init_locked(int w, int h) {
-    if (ENV("RT_HEADLESS") || (!ENV("DISPLAY") && !ENV("WAYLAND_DISPLAY")))
+    if (ENV("RT_HEADLESS") || !plat_has_display())
         return 0;
-    sdl = dlopen("libSDL2-2.0.so.0", RTLD_NOW);
+    sdl = plat_dlopen(PLAT_SDL2_LIB);
     if (!sdl) { fprintf(stderr, "window: libSDL2 not found, running headless\n"); return 0; }
     if (!SYM(SDL_Init) || !SYM(SDL_CreateWindow) || !SYM(SDL_GL_CreateContext) || !SYM(SDL_GL_SetAttribute) ||
         !SYM(SDL_GL_SetSwapInterval) || !SYM(SDL_GL_SwapWindow) || !SYM(SDL_PollEvent) || !SYM(SDL_GetKeyboardState) ||
-        !SYM(SDL_GetMouseState) || !SYM(SDL_GetWindowSize) || !SYM(SDL_GetError))
+        !SYM(SDL_GetMouseState) || !SYM(SDL_GetWindowSize) || !SYM(SDL_GetError) ||
+        !SYM(SDL_GL_GetProcAddress))
         return 0;
     if (SDL_Init_(0x20 | 0x2000) != 0) { fprintf(stderr, "window: %s\n", SDL_GetError_()); return 0; }
     SYM(SDL_NumJoysticks); SYM(SDL_IsGameController); SYM(SDL_GameControllerOpen); SYM(SDL_GameControllerGetAttached);
@@ -74,10 +74,32 @@ static int window_init_locked(int w, int h) {
     u32 flags = 0x2 | 0x20;   /* OPENGL | RESIZABLE */
     if (ENV("RT_FULLSCREEN")) flags |= 0x1001;   /* FULLSCREEN_DESKTOP: the monitor's own resolution and shape */
     win = SDL_CreateWindow_("Mario Super Sluggers", 0x2FFF0000, 0x2FFF0000, ENV("RT_43") ? 960 : 1280, 720, flags);
-    if (!win || !SDL_GL_CreateContext_(win)) { fprintf(stderr, "window: %s\n", SDL_GetError_()); return 0; }
+    if (!win || !SDL_GL_CreateContext_(win)) { fprintf(stderr, "window: %s\n", SDL_GetError_()); win = NULL; return 0; }
+    if (!gl_load(SDL_GL_GetProcAddress_)) { win = NULL; return 0; }
     SDL_GL_SetSwapInterval_(0);   /* pacing comes from the emulated VI */
     return 1;
 }
+
+#ifdef _WIN32
+/* headless rendering on Windows (no EGL surfaceless there): a GL context on a window that is never
+ * shown. `win` stays NULL, so nothing is presented and no input is read. */
+int window_hidden_context(void) {
+    pthread_mutex_lock(&g_sdl_lock);
+    int ok = 0;
+    if (!sdl) sdl = plat_dlopen(PLAT_SDL2_LIB);
+    if (sdl && SYM(SDL_Init) && SYM(SDL_CreateWindow) && SYM(SDL_GL_CreateContext) && SYM(SDL_GL_SetAttribute) &&
+        SYM(SDL_GetError) && SYM(SDL_GL_GetProcAddress) && SDL_Init_(0x20) == 0) {
+        SDL_GL_SetAttribute_(17, 3);   /* GL 3.3 core, as for the window */
+        SDL_GL_SetAttribute_(18, 3);
+        SDL_GL_SetAttribute_(21, 1);
+        void *w = SDL_CreateWindow_("mss (headless)", 0, 0, 64, 64, 0x2 | 0x8);   /* OPENGL | HIDDEN */
+        ok = w && SDL_GL_CreateContext_(w) && gl_load(SDL_GL_GetProcAddress_);
+        if (!ok) fprintf(stderr, "window: headless GL context: %s\n", SDL_GetError_());
+    }
+    pthread_mutex_unlock(&g_sdl_lock);
+    return ok;
+}
+#endif
 
 
 /* gamepad -> Wii Remote: A/B = A/B, X/Y = 1/2, Start/Back/Guide = +/-/HOME, d-pad or left stick =

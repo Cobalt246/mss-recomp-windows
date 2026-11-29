@@ -5,12 +5,12 @@
  * the main and aux buses; each voice's parameter block is written back like the DSP would, which the
  * game's sound engine depends on (playback positions, loops, end of sound). The final mix goes to
  * the host (SDL) and optionally a WAV file (RT_WAV=path). */
-#include <dlfcn.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "runtime.h"
+#include "platform.h"
 #include "names.h"
 
 #define HLE(name) void FN_##name(CPU *c)
@@ -217,21 +217,21 @@ static void audio_open(void) {
         u8 hdr[44] = {0};
         fwrite(hdr, 1, 44, wav);
     }
-    if (ENV("RT_HEADLESS") || (!ENV("DISPLAY") && !ENV("WAYLAND_DISPLAY"))) return;
+    if (ENV("RT_HEADLESS") || !plat_has_display()) return;
     extern pthread_mutex_t g_sdl_lock;
     pthread_mutex_lock(&g_sdl_lock);
     sdl_audio_init();
     pthread_mutex_unlock(&g_sdl_lock);
 }
 static void sdl_audio_init(void) {
-    sdl = dlopen("libSDL2-2.0.so.0", RTLD_NOW);
+    sdl = plat_dlopen(PLAT_SDL2_LIB);
     if (!sdl) return;
-    int (*init)(u32) = (int (*)(u32))dlsym(sdl, "SDL_InitSubSystem");
+    int (*init)(u32) = (int (*)(u32))plat_dlsym(sdl, "SDL_InitSubSystem");
     u32 (*open_dev)(const char *, int, const void *, void *, int) =
-        (u32(*)(const char *, int, const void *, void *, int))dlsym(sdl, "SDL_OpenAudioDevice");
-    void (*pause)(u32, int) = (void (*)(u32, int))dlsym(sdl, "SDL_PauseAudioDevice");
-    *(void **)&SDL_QueueAudio_ = dlsym(sdl, "SDL_QueueAudio");
-    *(void **)&SDL_GetQueuedAudioSize_ = dlsym(sdl, "SDL_GetQueuedAudioSize");
+        (u32(*)(const char *, int, const void *, void *, int))plat_dlsym(sdl, "SDL_OpenAudioDevice");
+    void (*pause)(u32, int) = (void (*)(u32, int))plat_dlsym(sdl, "SDL_PauseAudioDevice");
+    *(void **)&SDL_QueueAudio_ = plat_dlsym(sdl, "SDL_QueueAudio");
+    *(void **)&SDL_GetQueuedAudioSize_ = plat_dlsym(sdl, "SDL_GetQueuedAudioSize");
     if (!init || !open_dev || !pause || !SDL_QueueAudio_ || !SDL_GetQueuedAudioSize_ || init(0x10) != 0) return;
     /* SDL_AudioSpec: freq, format (AUDIO_S16LSB), channels, silence, samples, padding, size, callback, userdata */
     struct { int freq; u16 format; u8 channels, silence; u16 samples, padding; u32 size; void *cb, *ud; } want = {32000, 0x8010, 2, 0, 512, 0, 0, NULL, NULL};
@@ -334,6 +334,11 @@ void audio_frame_done(void) {}
 
 /* debug (thread dump): AX voices on the priority stacks, CPU-side and DSP-side state */
 void ax_dump(void) {
+#if !defined(DATA___AXNumVoices) || !defined(DATA___AXPB) || !defined(DATA___AXStackHead)
+    /* symbols made by dtk's own analysis (tools/setup.py) don't name these AX variables */
+    fprintf(stderr, "---- AX: voice dump needs the __AXNumVoices / __AXPB / __AXStackHead symbols\n");
+    return;
+#else
     fprintf(stderr, "---- AX: %u voices serviced last frame, PB array %08X\n", mr32(DATA___AXNumVoices), mr32(DATA___AXPB));
     for (int prio = 31; prio >= 0; prio--)
         for (u32 v = mr32(DATA___AXStackHead + 4 * prio), n = 0; v && n < 96; v = mr32(v), n++) {
@@ -342,4 +347,5 @@ void ax_dump(void) {
                     mr32(v + 0x1C), mr16(v + 0x28 + 0x10), mr16(v + 0x28 + 0x70),
                     (u32)mr16(v + 0x28 + 0x7A) << 16 | mr16(v + 0x28 + 0x7C), r16(pb + 0x10));
         }
+#endif
 }

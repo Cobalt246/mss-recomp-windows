@@ -4,6 +4,7 @@
  * motion go to the game as-is, so its own gesture detection sees real swings and throws. IR is not used
  * (no sensor bar on a PC): the pointer stays on the mouse / right stick. The first remote found is P1.
  * Polled from the retrace tick; devices are looked for about once a second (hot-plug). */
+#ifndef _WIN32
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -97,3 +98,9 @@ void wiimote_poll(void) {
         if (fds[k] >= 0) drain(k);
     g_wm.present = fds[DEV_CORE] >= 0;
 }
+#else
+#include "runtime.h"
+/* Windows: no hid-wiimote. Wii Remotes paired with Windows show up as HID devices; not read yet. */
+WiimoteState g_wm;
+void wiimote_poll(void) {}
+#endif

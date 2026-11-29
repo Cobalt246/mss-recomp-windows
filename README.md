@@ -1,12 +1,37 @@
-# Mario Super Sluggers — Linux recompilation
+# Mario Super Sluggers — Linux and Windows recompilation
 
 Static recompilation of the game's PowerPC code to C, plus a host runtime that stands in for the
-Wii hardware and SDK. Nothing from the game is stored here: `make GEN` regenerates the C from your
-own `main.dol`, and the runtime reads game files from your own extracted disc.
+Wii hardware and SDK. Nothing from the game is stored here: the build makes everything from your own
+disc image (USA release, RMBE01).
 
-    make GEN                      # recompile main.dol (+ ../repo symbols) to build/gen/*.c
-    make -j8                      # build build/mss
-    ./build/mss <main.dol> <extracted disc root>
+    make GAME=path/to/your/game.wbfs -j8    # or .iso / .rvz
+    ./build/mss                             # build\mss.exe on Windows
+
+`make GAME=...` runs `tools/setup.py`, which
+1. extracts the disc to `build/disc` with [decomp-toolkit](https://github.com/encounter/decomp-toolkit)
+   (`dtk` on PATH, or it downloads the pinned release into `tools/`),
+2. checks `main.dol` is RMBE01,
+3. has dtk analyse `main.dol` into `build/dtk/symbols.txt` (function boundaries, jump tables),
+4. names the SDK functions the runtime replaces (`tools/rmbe01_names.txt`, then `tools/ref_names.txt`),
+5. recompiles `main.dol` to `build/gen/*.c`,
+
+then builds. Re-running skips the steps already done; `make` alone rebuilds the code. With no
+arguments `build/mss` runs the disc in `build/disc`; `./build/mss <main.dol> <extracted disc root>`
+runs any other extracted copy.
+
+## Windows
+
+Build in an **MSYS2 UCRT64** shell (https://www.msys2.org, or `winget install MSYS2.MSYS2`):
+
+    pacman -S --needed make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-python
+    make GAME=/c/path/to/game.wbfs -j8
+
+`build\` then holds `mss.exe` with
+`SDL2.dll` / `SDL3.dll` next to it and the extracted game in `build\disc`: double-click `mss.exe`, or
+copy the `build` folder anywhere. Saves go to `%APPDATA%\mss-recomp\nand`, mods are `.dll` files
+(`RT_MODS=a.dll;b.dll`, or the `%APPDATA%\mss-recomp\mods` folder). Needs Windows 10 1803 or newer and
+an OpenGL 4.4 driver. Linux-only extras: real Wii Remotes (hid-wiimote), `RT_HOSTPROF`, `RT_WATCH`,
+the `kill -USR1` thread dump (use `RT_DUMP_AFTER=<s>`).
 
 Layout
 - `tools/ppcrecomp.py` – Gekko → C translator (all 21k functions, jump tables, paired singles)
@@ -15,14 +40,12 @@ Layout
 - `runtime/disc.c`, `hle.c` – disc access through the FST; SDK replacements (DVD, EXI, IOS, ...)
 - `runtime/wpad.c` – Wii Remote from host input
 - `runtime/gpu.c`, `gfx.c` – GX command stream decoding and the OpenGL renderer
+- `runtime/platform.c`, `glapi.c` – the Linux / Windows differences (files, libraries, GL loading)
+- `tools/setup.py` – disc image → extracted disc, symbols and generated C
 
-Running (from ~/mss-decomp/recomp):
-
-    ./build/mss ../repo/orig/RMBE01/sys/main.dol ../game
-
-`../game` is the disc extracted with `dtk disc extract <your .wbfs> ../game`. Saves go to
-`~/.local/share/mss-recomp/nand`. With a desktop session it opens a window (SDL2); without one it
-runs headless (set `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio).
+Saves go to `~/.local/share/mss-recomp/nand` (Windows: `%APPDATA%\mss-recomp\nand`). With a desktop
+session it opens a window (SDL2); without one (or with `RT_HEADLESS=1`) it runs headless (set
+`RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio).
 
 Controls (Wii Remote): mouse = pointer, left/right click = A/B, arrows = d-pad, Z/X = 1/2,
 Gamepads (anything SDL knows: Xbox, PlayStation, Switch Pro, ...) work too and can be plugged in at any
@@ -49,8 +72,8 @@ Debug knobs: `RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_DUMP_AFTER=<s>` (thread d
 Native mods are C shared libraries (`runtime/mod_api.h`). A mod can hook any recompiled game function
 by name (run before it, replace it, or call the original and post-process), read/write guest memory and
 run code every frame. `make mods` builds the examples in `mods/` (e.g. `mods/rainbow.c`, tinting lit
-colours through the rainbow); run with `RT_MODS=build/mods/rainbow.so ./build/mss ...` or copy `.so` files
-to `~/.local/share/mss-recomp/mods/`. Unhooked functions pay one bit test at entry.
+colours through the rainbow); run with `RT_MODS=build/mods/rainbow.so ./build/mss ...` or copy `.so` files (`.dll` on Windows)
+to `~/.local/share/mss-recomp/mods/` (`%APPDATA%\mss-recomp\mods`). Unhooked functions pay one bit test at entry.
 API v2 adds `on_input` (read or rewrite the Wii Remote state each tick before the game sees it) and
 `on_present` (each frame just before it is shown, window framebuffer bound: draw overlays with GL);
 `mods/autoswing.c` turns the 2 button into a full swing, `mods/fpsbar.c` draws a frame-time bar.

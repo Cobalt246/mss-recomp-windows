@@ -14,6 +14,8 @@
 
 extern CPU g_cpu;
 const char *fn_name(u32 addr);
+#include <stdio.h>
+FILE *rt_open_names(void);   /* the address -> name list written by the recompiler */
 void rt_backtrace(void);
 void hle_init(const char *disc_root);
 int disc_init(const char *root);

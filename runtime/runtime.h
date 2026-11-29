@@ -57,6 +57,12 @@ int controls_glyph_actions(int icon, int out[4]);   /* the actions an icon stand
 int glyphs_is_button_font(int fmt, int w, int h, unsigned hash);
 unsigned glyphs_signature(void);    /* changes when the icons should look different */
 unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int *ow, int *oh);   /* malloc'd */
+/* texpack.c: texture packs (Dolphin-style names) and texture dumps */
+int texpack_active(void);
+int texpack_dumping(void);
+void texpack_name(char *out, size_t n, int fmt, int w, int h, int mips, const u8 *data, u32 bytes, const u8 *pal);
+u8 *texpack_find(const char *name, int *w, int *h);
+void texpack_dump(const char *name, const u8 *rgba, int w, int h);
 void rt_quit(int code);              /* flush recordings, exit immediately */
 extern volatile sig_atomic_t g_quit_req;
 /* a real Wii Remote through Linux hid-wiimote (wiimote.c) */

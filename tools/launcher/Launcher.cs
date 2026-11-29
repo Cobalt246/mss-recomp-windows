@@ -161,7 +161,7 @@ class Launcher : Form {
     readonly List<ActionInfo> actions = new List<ActionInfo>();
     readonly Dictionary<string, string> options = new Dictionary<string, string>();
     ListView list;
-    CheckBox fullscreen, aspect43, showLog, rumble;
+    CheckBox fullscreen, aspect43, showLog, rumble, texPacks, texDump;
     ComboBox scale, glyphs;
     static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo", "keyboard", "off" };
 
@@ -346,6 +346,8 @@ class Launcher : Form {
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
+        options["texpacks"] = texPacks.Checked ? "1" : "0";
+        options["texdump"] = texDump.Checked ? "1" : "0";
         options["glyphs"] = GLYPHS[Math.Max(0, glyphs.SelectedIndex)];
         var sb = new StringBuilder();
         foreach (var kv in options) sb.AppendLine(kv.Key + " = " + kv.Value);
@@ -369,6 +371,8 @@ class Launcher : Form {
         glyphs.Items.AddRange(new object[] { "Your controls (follow the device you use)", "Your controls, Xbox style", "Your controls, PlayStation style",
                                              "Your controls, Nintendo style", "Your controls, keyboard", "Wii Remote (the game's own)" });
         glyphs.SelectedIndex = Math.Max(0, Array.IndexOf(GLYPHS, Opt("glyphs", "auto")));
+        texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
+        texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
         rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
         showLog = new CheckBox { Text = "Show the log window (for troubleshooting)", AutoSize = true, Checked = Opt("showlog", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         var folders = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 16, 0, 0) };
@@ -378,8 +382,10 @@ class Launcher : Form {
         mods.Click += (s, e) => OpenFolder(Path.Combine(data, "mods"));
         var log = new Button { Text = "Open last log", AutoSize = true };
         log.Click += (s, e) => { string f = Path.Combine(data, "mss.log"); if (File.Exists(f)) Process.Start("notepad.exe", "\"" + f + "\""); };
-        folders.Controls.AddRange(new Control[] { saves, mods, log });
-        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, gl, glyphs, rumble, showLog, folders });
+        var textures = new Button { Text = "Open textures folder", AutoSize = true };
+        textures.Click += (s, e) => OpenFolder(Path.Combine(data, "textures"));
+        folders.Controls.AddRange(new Control[] { saves, mods, textures, log });
+        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, gl, glyphs, texPacks, texDump, rumble, showLog, folders });
         page.Controls.Add(p);
         return page;
     }
@@ -401,6 +407,8 @@ class Launcher : Form {
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (glyphs.SelectedIndex > 0) psi.EnvironmentVariables["RT_GLYPHS"] = GLYPHS[glyphs.SelectedIndex];
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
+        if (!texPacks.Checked) psi.EnvironmentVariables["RT_TEXPACKS"] = "0";
+        if (texDump.Checked) psi.EnvironmentVariables["RT_TEXDUMP"] = "1";
         if (!showLog.Checked) {
             psi.CreateNoWindow = true;
             psi.RedirectStandardError = true;

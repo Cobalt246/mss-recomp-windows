@@ -366,7 +366,8 @@ static u8 tmem_tlut[1 << 20];   /* TMEM: palettes are loaded here (BP 0x64/0x65)
 static u64 tlut_gen;            /* bumped whenever palette contents change, so cached lookups recheck */
 
 typedef struct { u32 addr, fmt, w, h, tlut, hash; GLuint tex; int efb; u32 mode0; int next; u16 src_w, src_h;
-                 u8 *glyph_src; u32 glyph_sig; } TexEntry;   /* src_*: EFB area an EFB copy came from; glyph_*: glyphs.c */
+                 u8 *glyph_src; u32 glyph_sig; u8 hires; } TexEntry;   /* src_*: EFB area an EFB copy came from; glyph_*: glyphs.c;
+                                                              * hires: replaced from a texture pack */
 static TexEntry texcache[4096];
 static u64 stat_tex_new, stat_tex_bytes, stat_verts, stat_brk[8];   /* RT_FPS counters */
 static int ntex;
@@ -557,7 +558,7 @@ static void bind_texture(int map) {
             stat_tex_new++;
             stat_tex_bytes += (u64)w * h * 4;
             decode_tex(MEM + addr, fmt, w, h, tlut_off, tlut_fmt, rgba);
-            const char *td = ENV("RT_TEXDUMP");
+            const char *td = ENV("RT_TEXDUMP_PPM");   /* debugging: every texture by address, as .ppm */
             if (td) {
                 char path[512];
                 snprintf(path, sizeof path, "%s/tex_%08X_f%d_%dx%d.ppm", td, addr, fmt, w, h);
@@ -570,8 +571,24 @@ static void bind_texture(int map) {
             }
             glGenTextures(1, &e->tex);
             glBindTexture(GL_TEXTURE_2D, e->tex);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-            if (glyphs_is_button_font(fmt, w, h, raw)) { e->glyph_src = rgba; rgba = NULL; }
+            int glyph = glyphs_is_button_font(fmt, w, h, raw), replaced = 0;
+            if (!glyph && texpack_active()) {   /* texture packs (texpack.c): dump it, or use the pack's picture */
+                int bank = map < 4 ? 0 : 0x20, mf = (mode0 >> 5) & 7;
+                int mips = (mf == 1 || mf == 2 || mf == 5 || mf == 6) && ((g_gpu.bp[0x84 + bank + (map & 3)] >> 8) & 0xFF);
+                char name[128];
+                texpack_name(name, sizeof name, fmt, w, h, mips, MEM + addr, (u32)bytes, fmt >= 8 && fmt <= 10 ? tmem_tlut + tlut_off : NULL);
+                if (texpack_dumping()) texpack_dump(name, rgba, w, h);
+                int rw, rh;
+                u8 *rep = texpack_find(name, &rw, &rh);
+                if (rep) {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, rep);
+                    glGenerateMipmap(GL_TEXTURE_2D);
+                    e->hires = replaced = 1;
+                    free(rep);
+                }
+            }
+            if (!replaced) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            if (glyph) { e->glyph_src = rgba; rgba = NULL; }
             free(rgba);
         }
     }
@@ -586,7 +603,7 @@ params:
     static const GLint wrap[4] = {GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT, GL_REPEAT};
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap[mode0 & 3]);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap[(mode0 >> 2) & 3]);
-    if (e->glyph_src) {   /* drawn at 4x: smooth, mipmapped */
+    if (e->glyph_src || e->hires) {   /* drawn at 4x / a pack's picture: smooth, mipmapped */
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         return;

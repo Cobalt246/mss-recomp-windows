@@ -13,25 +13,31 @@ which did the recompilation and the original runtime. **On Linux, use that proje
 **Bring your own game.** Nothing from the game is stored in this repository. You need your own
 Mario Super Sluggers disc image, **USA release (RMBE01)**, as `.wbfs`, `.iso` or `.rvz`.
 
-## Quick start (Windows)
+## Installation
 
-1. **Install MSYS2** from https://www.msys2.org (or run `winget install MSYS2.MSYS2`).
-2. Open **MSYS2 UCRT64** from the Start menu and install the build tools:
+Requirements: Windows 10 (version 1803) or newer, 64-bit, a graphics driver with OpenGL 4.4, and about
+3 GB of free disk space.
 
-       pacman -S --needed git make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-python
+1. **Download the code:** on this page click the green **Code** button → **Download ZIP**, then
+   right-click the ZIP → **Extract All**. Put it somewhere permanent, such as your Documents folder.
+2. **Build the game:** drag your disc image (`.wbfs` or `.iso`) onto **`build-windows.bat`** in the
+   extracted folder. Or double-click `build-windows.bat` and pick the disc image when it asks.
 
-3. Get the code and build it from your disc image (Windows paths are written `/c/...` in this shell):
+   If Windows shows "Windows protected your PC" (it does for downloaded `.bat` files), click
+   **More info** → **Run anyway**. A window opens and does everything:
+   - The first time, it installs the compiler it needs (MSYS2, about 1 GB) using Windows' own `winget`.
+     If Windows asks for permission, say yes.
+   - It checks that your disc is the USA version, then extracts it and builds the game. This takes a
+     few minutes.
+   - It says **Done!** when it has finished.
+3. **Play:** double-click **`build\mss.exe`**. For quick access, right-click it → **Show more options** →
+   **Send to** → **Desktop (create shortcut)**.
 
-       git clone https://github.com/Cobalt246/mss-recomp-windows.git
-       cd mss-recomp-windows
-       make GAME="/c/Users/you/Games/Mario Super Sluggers.wbfs" -j8
+The `build` folder holds everything the game needs (`mss.exe`, the SDL DLLs and the game files in
+`build\disc`), so you can also move or copy it anywhere on its own.
 
-   The first build takes a few minutes and about 2 GB of disk (mostly the extracted game).
-
-4. **Play:** double-click `build\mss.exe`. The `build` folder is self-contained (`mss.exe`, the SDL DLLs
-   and the extracted game in `build\disc`), so you can move it anywhere.
-
-Requirements: Windows 10 (1803) or newer, 64-bit, and a GPU driver with OpenGL 4.4.
+**Updating:** download the new ZIP, extract it, and drag your disc image onto `build-windows.bat` in the
+new folder. Your saves are kept separately (in `%APPDATA%\mss-recomp`), so they carry over.
 
 ## Controls
 
@@ -55,16 +61,16 @@ driver).
 
 ## Settings
 
-Options are environment variables. On Windows, set them before starting the game:
+Options are set with a small launcher file. In the `build` folder, create a text file (right-click →
+**New** → **Text Document**), name it for example `play-fullscreen.bat` (with "File name extensions"
+shown in File Explorer's **View** menu, so it doesn't end up as `.bat.txt`), and put this in it:
 
-    rem Command Prompt (or put these lines in a .bat file next to mss.exe)
     set RT_FULLSCREEN=1
-    mss.exe
+    start "" "%~dp0mss.exe"
 
-    # PowerShell
-    $env:RT_FULLSCREEN = "1"; .\mss.exe
+Double-click it to play with those settings. Add one `set` line per option:
 
-| Variable | Effect |
+| Option | Effect |
 |---|---|
 | `RT_FULLSCREEN=1` | whole monitor, at its own resolution and shape |
 | `RT_43=1` | 4:3 instead of the default 16:9 widescreen |
@@ -82,20 +88,22 @@ proportions). `RT_ASPECT=21:9` sets the shape for headless runs.
 
 ## How the build works
 
-`make GAME=<image>` runs `tools/setup.py` and then compiles:
+`build-windows.bat` (`tools/build-windows.ps1`) installs MSYS2 with `winget` if it's missing, adds the
+MSYS2 packages for GCC, make, SDL2 and Python, then runs the one-step build in `tools/setup.py`:
 
-1. extracts the disc to `build/disc` with [decomp-toolkit](https://github.com/encounter/decomp-toolkit)
-   (uses `dtk` from PATH, or downloads the pinned, checksum-verified release into `tools/`);
+1. extracts the disc to `build\disc` with [decomp-toolkit](https://github.com/encounter/decomp-toolkit)
+   (downloads its pinned, checksum-verified release into `tools\` if needed);
 2. checks that `main.dol` is the USA release this runtime was written for;
-3. has dtk analyse `main.dol` and write `build/dtk/symbols.txt` (function boundaries, jump tables);
-4. names the Wii SDK functions the runtime replaces: `tools/rmbe01_names.txt` (found by reading the
+3. has dtk analyse `main.dol` and write `build\dtk\symbols.txt` (function boundaries, jump tables);
+4. names the Wii SDK functions the runtime replaces: `tools\rmbe01_names.txt` (found by reading the
    game's code: interrupt handler registrations, call sites, SDK source order), then
-   `tools/ref_names.txt`; it warns if any replacement finds no function;
-5. recompiles `main.dol` into `build/gen/*.c`.
+   `tools\ref_names.txt`; it warns if any replacement finds no function;
+5. recompiles `main.dol` into `build\gen\*.c`, compiles it with the runtime into `build\mss.exe`, and
+   builds the example mods.
 
-Running it again skips whatever is already done, and plain `make` rebuilds after code changes.
-`build\mss.exe` with no arguments plays `build\disc`; `mss.exe <main.dol> <extracted disc root>` plays
-any other extracted copy.
+Running `build-windows.bat` again skips whatever is already done, so after changing the code it just
+recompiles. `build\mss.exe` with no arguments plays `build\disc`; `mss.exe <main.dol> <extracted disc
+folder>` plays any other extracted copy.
 
 ## Mods
 
@@ -105,9 +113,11 @@ post-process), read and write game memory, run code every frame, rewrite the Wii
 the game reads it (`on_input`), and draw overlays with OpenGL just before each frame is shown
 (`on_present`). Unhooked functions cost one bit test at entry.
 
-`make mods` builds the examples into `build/mods`: `rainbow` (tints lit colours through the rainbow),
-`autoswing` (the 2 button does a full swing) and `fpsbar` (a frame-time bar). Load them with `RT_MODS`,
-or drop them in `%APPDATA%\mss-recomp\mods`.
+The build also compiles the examples into `build\mods`: `rainbow.dll` (tints lit colours through the
+rainbow), `autoswing.dll` (the 2 button does a full swing) and `fpsbar.dll` (a frame-time bar). To use
+one, copy it to `%APPDATA%\mss-recomp\mods` (paste that into File Explorer's address bar and create the
+`mods` folder if it isn't there), or list it in `RT_MODS`. Your own mods: put a `.c` file in `mods\` and
+run `build-windows.bat` again.
 
 ## Known limits
 
@@ -121,6 +131,7 @@ or drop them in `%APPDATA%\mss-recomp\mods`.
 
 ## Source layout
 
+- `build-windows.bat`, `tools/build-windows.ps1` – installs the toolchain and runs the build
 - `tools/setup.py` – disc image → extracted disc, symbols and generated C
 - `tools/ppcrecomp.py` – Gekko → C translator (all 21k functions, jump tables, paired singles)
 - `runtime/runtime.c` – guest memory map, DOL loader, low-memory boot state, CPU services
@@ -135,4 +146,5 @@ or drop them in `%APPDATA%\mss-recomp\mods`.
 
 `RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_PADLOG`, `RT_FPS`, `RT_DUMP_AFTER=<s>` (thread dump),
 `RT_DETERMINISTIC` (virtual time, reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted input,
-see `runtime/wpad.c`), `make EXTRA=-DTRACE` (tracing build).
+see `runtime/wpad.c`). The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from
+an **MSYS2 UCRT64** terminal (Start menu), which `build-windows.bat` installed.

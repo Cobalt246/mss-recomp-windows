@@ -23,6 +23,8 @@ static const char *DEFAULTS[ACT_COUNT] = {
     [ACT_MENU_DOWN] = "pad:down, pad:ly+, key:Down",
     [ACT_MENU_LEFT] = "pad:left, pad:lx-, key:Left",
     [ACT_MENU_RIGHT] = "pad:right, pad:lx+, key:Right",
+    [ACT_MENU_STAR] = "pad:y, key:1",
+    [ACT_MENU_ABILITY] = "pad:x, key:2",
     [ACT_POINTER_UP] = "pad:ry-",
     [ACT_POINTER_DOWN] = "pad:ry+",
     [ACT_POINTER_LEFT] = "pad:rx-",
@@ -36,6 +38,10 @@ static const char *DEFAULTS[ACT_COUNT] = {
     [ACT_BAT_LEFT] = "pad:left, pad:lx-, key:Left",
     [ACT_BAT_RIGHT] = "pad:right, pad:lx+, key:Right",
     [ACT_BAT_CENTER] = "pad:down, pad:ly+, key:Down",
+    [ACT_BAT_STEAL] = "pad:x, key:B",
+    [ACT_BAT_STEAL_2ND] = "pad:up, pad:ly-, key:Up",
+    [ACT_BAT_STEAL_3RD] = "pad:left, pad:lx-, key:Left",
+    [ACT_BAT_STEAL_HOME] = "pad:down, pad:ly+, key:Down",
     [ACT_PITCH_THROW] = "pad:a, key:Space",
     [ACT_PITCH_STAR] = "pad:y, key:S",
     [ACT_PITCH_CURVE_LEFT] = "pad:left, pad:lx-, key:Left",
@@ -64,7 +70,7 @@ static const char *DEFAULTS[ACT_COUNT] = {
     [ACT_ITEM_AIM_DOWN] = "pad:ly+",
     [ACT_ITEM_AIM_LEFT] = "pad:lx-",
     [ACT_ITEM_AIM_RIGHT] = "pad:lx+",
-    [ACT_ITEM_FIRE] = "pad:rb, key:F",
+    [ACT_ITEM_FIRE] = "pad:lb, key:F",   /* Z on the Nunchuk */
 };
 
 /* ---------------------------------------------------------------- bindings */
@@ -209,6 +215,47 @@ static void write_defaults(const char *path) {
     fclose(f);
 }
 
+/* defaults that changed: a saved config that still has the old default gets the new one */
+static const struct { Action a; const char *old; } CHANGED[] = {
+    {ACT_ITEM_FIRE, "pad:rb, key:F"},
+};
+
+static void update_old_defaults(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    static char buf[64 * 1024];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    static char out[64 * 1024 + 4096];
+    size_t o = 0;
+    int changed = 0;
+    for (char *line = buf; *line; ) {
+        char *end = line + strcspn(line, "\n");
+        int len = (int)(end - line), done = 0;
+        for (size_t i = 0; i < sizeof CHANGED / sizeof *CHANGED && !done; i++) {
+            char want[200];
+            const char *id = ACT[CHANGED[i].a].id;
+            int k = 0;
+            for (const char *p = id; *p && k < 60; p++) want[k++] = (char)tolower((unsigned char)*p);
+            snprintf(want + k, sizeof want - k, " = %s", CHANGED[i].old);
+            int wl = (int)strlen(want);
+            if ((len == wl || (len == wl + 1 && line[wl] == '\r')) && !strncmp(line, want, (size_t)wl)) {
+                o += (size_t)snprintf(out + o, sizeof out - o, "%.*s = %s\n", k, want, DEFAULTS[CHANGED[i].a]);
+                changed = done = 1;
+            }
+        }
+        if (!done) o += (size_t)snprintf(out + o, sizeof out - o, "%.*s\n", len, line);
+        line = *end ? end + 1 : end;
+        if (o >= sizeof out - 512) return;
+    }
+    if (!changed) return;
+    f = fopen(path, "w");
+    if (!f) return;
+    fwrite(out, 1, o, f);
+    fclose(f);
+}
+
 static int inited, with_sdl;
 /* (re)load the bindings: first at startup, again once the window (and SDL) exists */
 void input_init(void) {
@@ -221,6 +268,7 @@ void input_init(void) {
     with_sdl = sdl != NULL;
     char path[600];
     config_path(path, sizeof path);
+    update_old_defaults(path);
     FILE *f = fopen(path, "r");
     if (!f) {
         mkdir(plat_data_dir(), 0755);

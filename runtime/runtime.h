@@ -75,6 +75,7 @@ void aspect_set_surface(int w, int h);   /* SYSCONF aspect is 16:9 (default; RT_
 void wpad_start_swing(void);
 void wpad_start_gesture(int g);   /* 0 swing, 1 / 2 throw */
 extern HostPad g_pad;
+extern volatile int g_motor[4];   /* Wii Remote rumble motors (wpad.c) */
 void wpad_tick(CPU *c);
 void rt_timer_start(void);
 void ios_init(void);

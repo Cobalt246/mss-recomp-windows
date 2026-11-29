@@ -177,7 +177,16 @@ HLE(WPADSetDataFormat) { fmt[c->r[3] & 3] = c->r[4]; c->r[3] = 0; }
 /* WPADGetDataFormat: KPAD only computes acceleration and pointer data for formats that carry them */
 HLE(fn_806022D0) { c->r[3] = fmt[c->r[3] & 3]; }
 STUB(WPADSetAutoSamplingBuf, 0)
-STUB(WPADControlMotor, 0)
+/* WPADIsMotorEnabled: the console's "rumble" setting, which the skipped WPADInit would have read */
+HLE(fn_80602740) { c->r[3] = 1; }
+/* the rumble motor: on (1) / off (0); input.c rumbles the player's controllers while it's on */
+volatile int g_motor[4];
+HLE(WPADControlMotor) {
+    int ch = c->r[3] & 3, on = c->r[4] != 0;
+    if (ENV("RT_PADLOG") && on != g_motor[ch]) fprintf(stderr, "pad: rumble %s (channel %d, retrace %llu)\n", on ? "on" : "off", ch, (unsigned long long)ticks);
+    g_motor[ch] = on;
+    c->r[3] = 0;
+}
 STUB(WPADControlLed, 0)
 STUB(WPADControlSpeaker, 0)
 STUB(WPADSetSpeakerVolume, 0)

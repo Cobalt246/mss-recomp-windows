@@ -80,7 +80,7 @@ this off and gives the game's own styles, as on a Wii. Real Wii Remotes aren't s
 
 ## Settings
 
-The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, and a log window for troubleshooting
+The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, controller rumble, and a log window for troubleshooting
 (otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
 folders. Without the launcher, `mss.exe` reads the same options as environment variables:
 
@@ -93,6 +93,7 @@ folders. Without the launcher, `mss.exe` reads the same options as environment v
 | `RT_MODS=a.dll;b.dll` | load mods |
 | `RT_CONTROLS=wii` | the game's own Wii Remote control styles instead of the bindings |
 | `RT_GLYPHS=xbox` | button icons in one style (`xbox`, `ps`, `nintendo`, `keyboard`), or `off` for the Wii Remote icons |
+| `RT_RUMBLE=0` | no controller rumble (the game's Wii Remote rumble goes to every connected controller) |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
 
 Any window shape works and the window can be resized live: the picture fills it with nothing stretched

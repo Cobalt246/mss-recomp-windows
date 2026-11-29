@@ -351,7 +351,15 @@ static void host_session(int port) {
                         snprintf(r.why, sizeof r.why, "The host's game files are different (both need the USA disc, RMBE01).");
                     else if (joined >= players)
                         snprintf(r.why, sizeof r.why, "The session is full.");
-                    if (r.why[0]) { send_to(&from, &r, sizeof r, T_REJECT); continue; }
+                    if (r.why[0]) {
+                        static struct sockaddr_in told;   /* once per address, not at every retry */
+                        if (!same_addr(&told, &from)) {
+                            told = from;
+                            fprintf(stderr, "netplay: refused %s:%d: %s\n", inet_ntoa(from.sin_addr), ntohs(from.sin_port), r.why);
+                        }
+                        send_to(&from, &r, sizeof r, T_REJECT);
+                        continue;
+                    }
                     slot = joined++;
                     known[slot] = 1;
                     addr_of[slot] = from;
@@ -448,7 +456,10 @@ static void join_session(const char *hostport) {
             send_to(&addr_of[0], &he, sizeof he, T_HELLO);
             last = t;
         }
-        if (!welcomed && t - began > 30000000000ll) fatal("the host didn't answer (check the address and port, and that the host forwards the UDP port)");
+        if (!welcomed && t - began > 30000000000ll) fatal("the host didn't answer in 30 seconds. Check that the host pressed Host first, that you typed the host's public "
+                                                                 "address (or its local address on the same network) and port, and that the host's router forwards "
+                                                                 "that UDP port to the host's PC. Some internet providers share one public address between "
+                                                                 "customers, which makes port forwarding impossible: then use a virtual LAN such as Tailscale or ZeroTier.");
         int n = recv_pkt(buf, sizeof buf, &from, 10);
         if (!n || !same_addr(&from, &addr_of[0])) continue;
         Hdr *h = (Hdr *)buf;

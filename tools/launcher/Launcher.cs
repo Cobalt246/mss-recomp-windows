@@ -399,6 +399,7 @@ class Launcher : Form {
     Label netStatus;
     Button netCancel;
     Process waiting;   // a netplay session still being set up
+    bool closeHooked;
 
     TabPage NetplayPage() {
         var page = new TabPage("Netplay");
@@ -455,7 +456,27 @@ class Launcher : Form {
         return l.Count > 0 ? string.Join(" or ", l.ToArray()) : "(unknown)";
     }
 
+    // games from this folder still running without a window: netplay sessions waiting in the background
+    // (e.g. the launcher that started one was closed)
+    List<Process> BackgroundSessions() {
+        var l = new List<Process>();
+        foreach (var pr in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Game))) {
+            try {
+                if (pr.MainWindowHandle == IntPtr.Zero && string.Equals(Path.GetFullPath(pr.MainModule.FileName), Path.GetFullPath(Game), StringComparison.OrdinalIgnoreCase))
+                    l.Add(pr);
+            } catch (Exception) { }
+        }
+        return l;
+    }
+
     void StartNet(bool hosting) {
+        if (waiting != null && !waiting.HasExited) { netStatus.Text = "A session is already being set up: Cancel it first."; return; }
+        var old = BackgroundSessions();
+        if (old.Count > 0) {
+            if (MessageBox.Show(this, "A netplay session from before is still waiting in the background (it keeps the port in use). End it and start a new one?",
+                                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            foreach (var pr in old) { try { pr.Kill(); pr.WaitForExit(3000); } catch (Exception) { } }
+        }
         var env = new Dictionary<string, string>();
         if (hosting) {
             int port;
@@ -615,10 +636,21 @@ class Launcher : Form {
         Process game;
         try { game = Process.Start(psi); } catch (Exception ex) { MessageBox.Show("Couldn't start the game:\r\n" + ex.Message, Text); return; }
         if (net != null) { waiting = game; netCancel.Visible = true; }
+        if (net != null && !closeHooked) {
+            closeHooked = true;
+            FormClosing += (s, e) => { try { if (waiting != null && !waiting.HasExited) waiting.Kill(); } catch (Exception) { } };
+        }
         bool started = net == null;
         if (capture) {
             // the log goes to %APPDATA%\mss-recomp\mss.log
-            var w = new StreamWriter(Path.Combine(data, "mss.log"), false) { AutoFlush = true };
+            StreamWriter w = null;
+            for (int i = 0; w == null && i < 5; i++) {
+                try {
+                    var fs = new FileStream(Path.Combine(data, i == 0 ? "mss.log" : "mss-" + (i + 1) + ".log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+                    w = new StreamWriter(fs) { AutoFlush = true };
+                } catch (IOException) { }
+            }
+            if (w == null) w = new StreamWriter(Stream.Null);
             game.ErrorDataReceived += (s, e) => {
                 if (e.Data == null) return;
                 lock (w) w.WriteLine(e.Data);

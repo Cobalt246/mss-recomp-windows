@@ -16,11 +16,13 @@
  *   RT_NET_HOST=<port>       host (player 1) on this UDP port; RT_NET_PLAYERS=<2-4> (default 2)
  *   RT_NET_JOIN=<host:port>  join
  *   RT_NET_DELAY=<retraces>  fixed input delay instead of the measured one
- *   RT_NETLOG=1              log the session (latency, stalls, packets) */
+ *   RT_NETLOG=1              log the session (latency, stalls, packets)
+ *   RT_NET_LOSS=<percent>    drop that share of input packets (testing) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <pthread.h>
 #include "runtime.h"
 #include "gpu.h"
 #include "platform.h"
@@ -62,7 +64,8 @@ typedef struct { Hdr h; u16 file, nfiles; u32 size, offset; u16 n; char path[96]
 typedef struct { Hdr h; u16 file; u32 offset; } FileAck;
 typedef struct { Hdr h; u8 players, delay, aspect43, pad_; } Start;
 typedef struct { Hdr h; u64 t0; u32 seq; } Ping;
-typedef struct { Hdr h; u32 have[MAXP]; u32 hash_tick; u64 hash; } InputHdr;   /* then blocks */
+typedef struct { Hdr h; u32 have[MAXP]; u32 hash_tick; u64 hash; u32 waiting; } InputHdr;   /* then blocks; waiting: the
+                                                                                          * sender is stalled at that retrace */
 typedef struct { u8 slot, count; u32 first; } Block;                            /* then count WiiFrames */
 #pragma pack(pop)
 
@@ -165,6 +168,9 @@ static SOCKET open_udp(int port) {
 static void send_to(const struct sockaddr_in *a, void *pkt, int len, int type) {
     Hdr *h = pkt;
     h->magic = MAGIC; h->type = (u8)type; h->from = (u8)me; h->len = (u16)len;
+    static int loss = -1;   /* RT_NET_LOSS=<percent>: drop that share of packets (testing) */
+    if (loss < 0) loss = ENV("RT_NET_LOSS") ? atoi(ENV("RT_NET_LOSS")) : 0;
+    if (loss && type == T_INPUT && rand() % 100 < loss) return;
     sendto(sock, (const char *)pkt, len, 0, (const struct sockaddr *)a, sizeof *a);
 }
 /* the next packet, if any: its length (0: none), sender address in *from */
@@ -492,6 +498,17 @@ static void neutral(WiiFrame *f) {
     f->acc[2] = 100;
 }
 
+static void *net_thread(void *arg);
+
+/* leaving: tell the others right away (instead of them timing out) */
+static void say_bye(void) {
+    if (!active) return;
+    Hdr h;
+    for (int k = 0; k < 3; k++)
+        for (int d = 0; d < MAXP; d++)
+            if (d != me && known[d] && (me == 0 || d == 0)) send_to(&addr_of[d], &h, sizeof h, T_BYE);
+}
+
 int net_init(const char *dol_path) {
     dol = dol_path;
     const char *host = ENV("RT_NET_HOST"), *join = ENV("RT_NET_JOIN");
@@ -506,13 +523,19 @@ int net_init(const char *dol_path) {
         have[s] = (u32)delay + 1;
     }
     active = 1;
+    atexit(say_bye);
+    pthread_t th;
+    pthread_create(&th, NULL, net_thread, NULL);
     return 1;
 }
 
 /* ---------------------------------------------------------------- the exchange */
 
+static u32 waiting_at;          /* the retrace we're stalled at (0: not stalled) */
+static long long last_sent_ns;
 static void send_inputs(void) {
     static u8 pkt[1400];
+    last_sent_ns = mono_ns();
     for (int d = 0; d < MAXP; d++) {
         if (d == me || !known[d]) continue;
         if (me != 0 && d != 0) continue;   /* players only talk to the host */
@@ -520,6 +543,7 @@ static void send_inputs(void) {
         memset(ih, 0, sizeof *ih);
         for (int s = 0; s < MAXP; s++) ih->have[s] = have[s];
         ih->hash_tick = my_last_hash_tick; ih->hash = my_last_hash;
+        ih->waiting = waiting_at;
         int len = sizeof *ih;
         for (int s = 0; s < players; s++) {
             if (s == d) continue;                 /* they have their own */
@@ -547,35 +571,56 @@ static void check_hash(int peer) {
         }
 }
 
-static void receive(int wait_ms) {
+/* frames, acknowledgements and hashes are shared by the game thread and the network thread */
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
+
+static void handle(u8 *buf, int n, const struct sockaddr_in *from) {
+    Hdr *h = (Hdr *)buf;
+    int peer = h->from;
+    if (peer >= MAXP || !known[peer] || !same_addr(from, &addr_of[peer])) return;
+    if (h->type == T_PING) { send_to(from, buf, sizeof(Ping), T_PONG); return; }
+    if (h->type == T_BYE) fatal("another player left the session.");
+    if (h->type == T_START) { Hdr r; send_to(from, &r, sizeof r, T_READY); return; }
+    if (h->type != T_INPUT || n < (int)sizeof(InputHdr)) return;
+    InputHdr *ih = (InputHdr *)buf;
+    for (int s = 0; s < MAXP; s++) if (ih->have[s] > acked[peer][s]) acked[peer][s] = ih->have[s];
+    if (ih->hash_tick > hash_tick_seen[peer]) { hash_tick_seen[peer] = ih->hash_tick; hash_seen[peer] = ih->hash; check_hash(peer); }
+    int off = sizeof *ih, fresh = 0;
+    while (off + (int)sizeof(Block) <= n) {
+        Block b;
+        memcpy(&b, buf + off, sizeof b);
+        off += sizeof b;
+        if (b.slot >= MAXP || off + (int)(b.count * sizeof(WiiFrame)) > n) break;
+        for (u32 k = 0; k < b.count; k++, off += sizeof(WiiFrame))
+            if (b.first + k == have[b.slot] && b.slot != me) {
+                memcpy(&ring[b.slot][have[b.slot] % RING], buf + off, sizeof(WiiFrame));
+                have[b.slot]++;
+                fresh = 1;
+            }
+    }
+    if (fresh) pthread_cond_broadcast(&arrived);
+    /* the host passes new frames on right away (3-4 players); and whoever is stalled for frames we have
+     * (a packet got lost) gets them again now rather than at our next retrace */
+    int resend = me == 0 && fresh && players > 2;
+    if (ih->waiting && mono_ns() - last_sent_ns > 1500000ll)
+        for (int s = 0; s < players; s++)
+            if (s != peer && (me == 0 || s == me) && ih->have[s] <= ih->waiting && have[s] > ih->have[s]) resend = 1;
+    if (resend) send_inputs();
+}
+
+static void *net_thread(void *arg) {
+    (void)arg;
     static u8 buf[2048];
     struct sockaddr_in from;
-    int n;
-    while ((n = recv_pkt(buf, sizeof buf, &from, wait_ms)) > 0) {
-        wait_ms = 0;
-        Hdr *h = (Hdr *)buf;
-        int peer = h->from;
-        if (peer >= MAXP || !known[peer] || !same_addr(&from, &addr_of[peer])) continue;
-        if (h->type == T_PING) { send_to(&from, buf, sizeof(Ping), T_PONG); continue; }
-        if (h->type == T_BYE) fatal("another player left the session.");
-        if (h->type == T_START) { Hdr r; send_to(&from, &r, sizeof r, T_READY); continue; }
-        if (h->type != T_INPUT || n < (int)sizeof(InputHdr)) continue;
-        InputHdr *ih = (InputHdr *)buf;
-        for (int s = 0; s < MAXP; s++) if (ih->have[s] > acked[peer][s]) acked[peer][s] = ih->have[s];
-        if (ih->hash_tick > hash_tick_seen[peer]) { hash_tick_seen[peer] = ih->hash_tick; hash_seen[peer] = ih->hash; check_hash(peer); }
-        int off = sizeof *ih;
-        while (off + (int)sizeof(Block) <= n) {
-            Block b;
-            memcpy(&b, buf + off, sizeof b);
-            off += sizeof b;
-            if (b.slot >= MAXP || off + (int)(b.count * sizeof(WiiFrame)) > n) break;
-            for (u32 k = 0; k < b.count; k++, off += sizeof(WiiFrame))
-                if (b.first + k == have[b.slot] && b.slot != me) {
-                    memcpy(&ring[b.slot][have[b.slot] % RING], buf + off, sizeof(WiiFrame));
-                    have[b.slot]++;
-                }
-        }
+    for (;;) {
+        int n = recv_pkt(buf, sizeof buf, &from, 20);
+        if (n <= 0) continue;
+        pthread_mutex_lock(&mu);
+        handle(buf, n, &from);
+        pthread_mutex_unlock(&mu);
     }
+    return NULL;
 }
 
 void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
@@ -585,6 +630,7 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
         return;
     }
     u32 t = (u32)tick;
+    pthread_mutex_lock(&mu);
     ring[me][(t + delay) % RING] = *local;
     if (have[me] == t + delay) have[me] = t + delay + 1;
     if (t % HASH_EVERY == 0) {   /* the game's state at this retrace, for the desync check */
@@ -593,7 +639,6 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
         my_hash_tick[(t / HASH_EVERY) % (sizeof my_hash / sizeof *my_hash)] = t;
         for (int p = 0; p < MAXP; p++) if (known[p] && p != me) check_hash(p);
     }
-    receive(0);
     send_inputs();
     long long began = mono_ns(), last_send = began;
     int stalled = 0;
@@ -601,12 +646,17 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
         int missing = 0;
         for (int s = 0; s < players; s++) if (have[s] <= t) missing = 1;
         if (!missing) break;
-        receive(2);
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 1000000;   /* 1 ms */
+        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+        pthread_cond_timedwait(&arrived, &mu, &until);
         long long now = mono_ns();
-        if (now - last_send > 8000000ll) { send_inputs(); last_send = now; }
+        if (now - last_send > 3000000ll) { waiting_at = t; send_inputs(); last_send = now; }
         if (!stalled && now - began > 500000000ll) { stalled = 1; fprintf(stderr, "netplay: waiting for the other players...\n"); }
         if (now - began > 20000000000ll) fatal("lost the connection to the other players.");
     }
+    waiting_at = 0;
     long long waited = mono_ns() - began;
     if (waited > 1000000ll) {   /* we're ahead of the others: settle into their phase */
         void rt_pace_shift(long long ns);
@@ -614,7 +664,7 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
     }
     if (stalled || (logon() && waited > 3000000ll))
         fprintf(stderr, "netplay: retrace %u waited %.1f ms\n", t, waited / 1e6);
-    if (me == 0) send_inputs();   /* the host passes on what just arrived */
     memset(out, 0, 4 * sizeof *out);
     for (int s = 0; s < players; s++) out[s] = ring[s][t % RING];
+    pthread_mutex_unlock(&mu);
 }

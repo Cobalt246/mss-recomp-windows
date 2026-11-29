@@ -128,6 +128,10 @@ static void load_one(const char *path) {
 }
 
 void mods_load(void) {
+    if (net_active()) {   /* a mod could change the game on one machine only: the players would desync */
+        fprintf(stderr, "mods: not loaded during netplay\n");
+        return;
+    }
     const char *list = ENV("RT_MODS");
     if (list) {
         char buf[4096];

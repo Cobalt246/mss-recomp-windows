@@ -53,8 +53,9 @@ picks the smallest delay that covers half of it plus a 4 ms margin:
 
 That's the whole added latency: inputs are read at the retrace where the game consumes them (no
 extra buffering), and there's no frame pacing queue in between. Each packet repeats every frame the
-receiver hasn't acknowledged, so a lost packet costs nothing but the next one (no retransmission
-timeouts). A machine that is ahead in phase waits once and then adopts the other's phase, so stalls
+receiver hasn't acknowledged, and a network thread answers at once when another machine says it's
+waiting for frames this one has: a lost packet costs a few milliseconds (median 5 ms in a test with
+20% of packets dropped, `RT_NET_LOSS=20`), not a frame. A machine that is ahead in phase waits once and then adopts the other's phase, so stalls
 don't repeat.
 
 **Topology.** A star: players send to the host, the host forwards everyone's inputs to everyone. Only

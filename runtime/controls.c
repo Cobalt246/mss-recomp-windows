@@ -72,6 +72,9 @@ static int part_of(int pl) {
 }
 static int local_player(void) { return 0; }
 static int part(void) { return part_of(local_player()); }
+/* a match is running but no batting / pitching / fielding / running code asks about this player:
+ * replays, highlights, celebrations, scene changes */
+static int cutscene(int pl) { return RECENT(seen_match[pl]) && !RECENT(seen[pl][last_specific(pl)]); }
 
 static u32 fn_containing(u32 addr) {
     u32 lo = 0, hi = g_fn_count;
@@ -235,9 +238,9 @@ void controls_tick(void) {
         if (HELD(MENU_DOWN)) b |= WII_DOWN;
         if (HELD(MENU_LEFT)) b |= WII_LEFT;
         if (HELD(MENU_RIGHT)) b |= WII_RIGHT;
-        /* character select: 1 / 2 on a sideways remote, Z / C with a Nunchuk */
-        if (HELD(MENU_STAR)) { b |= WII_1; g_ctl.nc_z = 1; }
-        if (HELD(MENU_ABILITY)) { b |= WII_2; g_ctl.nc_c = 1; }
+        /* character select: star player on 2 (C with a Nunchuk), special ability on 1 (Z) */
+        if (HELD(MENU_STAR)) { b |= WII_2; g_ctl.nc_c = 1; }
+        if (HELD(MENU_ABILITY)) { b |= WII_1; g_ctl.nc_z = 1; }
         g_ctl.ptr_dx = V(POINTER_RIGHT) - V(POINTER_LEFT);
         g_ctl.ptr_dy = V(POINTER_DOWN) - V(POINTER_UP);
         /* the Nunchuk stick is there too, as on a Wii: Toy Field's fielders move with it during the slots
@@ -289,6 +292,11 @@ void controls_tick(void) {
         if (pressed_now(ACT_RUN_DASH)) shake = 1;
         break;
     }
+    if (controls_own() && cutscene(local_player())) {   /* any button skips (the game wants A) */
+        static const Action ANY[] = {ACT_FIELD_JUMP, ACT_FIELD_THROW, ACT_FIELD_DASH, ACT_FIELD_ATTACK, ACT_BAT_SWING, ACT_BAT_BUNT,
+                                     ACT_PITCH_THROW, ACT_RUN_ADVANCE, ACT_RUN_RETURN, ACT_RUN_DASH, ACT_MENU_CONFIRM, ACT_MENU_BACK};
+        for (unsigned i = 0; i < sizeof ANY / sizeof *ANY; i++) if (input_pressed(ANY[i])) b |= WII_A;
+    }
     if (p != P_MENU) {   /* items, any part of a match */
         g_ctl.ptr_dx = V(ITEM_AIM_RIGHT) - V(ITEM_AIM_LEFT);
         g_ctl.ptr_dy = V(ITEM_AIM_DOWN) - V(ITEM_AIM_UP);
@@ -315,9 +323,10 @@ int controls_glyph_actions(int icon, int out[4]) {
     switch (icon) {
     case GI_A: n = p == P_MENU ? ONE(MENU_CONFIRM) : p == P_FIELD ? ONE(FIELD_JUMP) : p == P_RUN ? ONE(RUN_ADVANCE) : 0; break;
     case GI_B: n = p == P_MENU ? ONE(MENU_BACK) : p == P_FIELD ? ONE(FIELD_ATTACK) : p == P_RUN ? ONE(RUN_RETURN) : 0; break;
-    case GI_1: n = p == P_BAT ? ONE(BAT_BUNT) : p == P_PITCH ? ONE(PITCH_STAR) : 0; break;
-    case GI_2: n = p == P_BAT ? ONE(BAT_SWING) : p == P_PITCH ? ONE(PITCH_THROW) : 0; break;
-    case GI_Z: n = p == P_FIELD ? ONE(FIELD_SWAP) : p != P_MENU ? ONE(ITEM_FIRE) : 0; break;
+    case GI_1: n = p == P_BAT ? ONE(BAT_BUNT) : p == P_PITCH ? ONE(PITCH_STAR) : p == P_MENU ? ONE(MENU_ABILITY) : 0; break;
+    case GI_2: n = p == P_BAT ? ONE(BAT_SWING) : p == P_PITCH ? ONE(PITCH_THROW) : p == P_MENU ? ONE(MENU_STAR) : 0; break;
+    case GI_Z: n = p == P_FIELD ? ONE(FIELD_SWAP) : p != P_MENU ? ONE(ITEM_FIRE) : ONE(MENU_ABILITY); break;
+    case GI_C: n = p == P_MENU ? ONE(MENU_STAR) : 0; break;
     case GI_SHAKE: n = p == P_FIELD ? ONE(FIELD_THROW) : p == P_RUN ? ONE(RUN_DASH) : 0; break;
     case GI_PLUS: n = ONE(PAUSE); break;
     case GI_MINUS: n = ONE(MINUS); break;

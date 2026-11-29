@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "runtime.h"
+#include "gpu.h"
 #include "mod_api.h"
 #include "input.h"
 #include "names.h"
@@ -160,7 +161,7 @@ void controls_tick(void) {
     memset(&g_ctl, 0, sizeof g_ctl);
     int p = controls_own() ? part() : P_MENU;
     static int last_p = -1;
-    if (p != last_p && ENV("RT_CTLLOG")) fprintf(stderr, "controls: %s\n", PNAME[p]);
+    if (p != last_p && ENV("RT_CTLLOG")) fprintf(stderr, "controls: %s (frame %llu)\n", PNAME[p], (unsigned long long)g_gpu.frames);
     last_p = p;
     if (controls_own()) {   /* the game's own style setting stays upright: only this file picks schemes */
         for (int i = 0; i < 4; i++) mw8(STYLE_TABLE + 3 * i, 0);
@@ -209,8 +210,12 @@ void controls_tick(void) {
     case P_PITCH:
         if (HELD(PITCH_THROW)) b |= WII_2;
         if (HELD(PITCH_STAR)) b |= WII_1;
-        if (HELD(PITCH_LEFT) || HELD(PITCH_CURVE_LEFT)) b |= WII_UP;
-        if (HELD(PITCH_RIGHT) || HELD(PITCH_CURVE_RIGHT)) b |= WII_DOWN;
+        /* fn_8015D620 moves the pitcher only while the (sideways) d-pad direction is held *and*
+         * fn_8015C3D0 sees the Nunchuk stick pushed the same way (a Nunchuk is always attached here) */
+        if (HELD(PITCH_LEFT)) { b |= WII_UP; sx -= 1; }
+        if (HELD(PITCH_RIGHT)) { b |= WII_DOWN; sx += 1; }
+        if (HELD(PITCH_CURVE_LEFT)) b |= WII_UP;
+        if (HELD(PITCH_CURVE_RIGHT)) b |= WII_DOWN;
         if (HELD(PITCH_CHANGEUP)) b |= WII_RIGHT;
         if (HELD(PITCH_CENTER)) b |= WII_LEFT;
         break;

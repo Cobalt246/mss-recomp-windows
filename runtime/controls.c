@@ -107,10 +107,10 @@ static int caller_part(u32 lr) {
 /* fn_8015BA5C(this, s8 player): control type */
 void FN_fn_8015BA5C(CPU *c) {
     u32 live = mr32(LIVE_SETTINGS) + (u32)(s32)(s8)c->r[4];
-    if (!ours((s32)(s8)c->r[4] & 3)) { c->r[3] = mr8(live + 0x3A) ? 2 : mr8(live + 0x3E) ? 1 : 0; return; }   /* as the game has it */
     int p = caller_part(c->lr), pl = (s32)(s8)c->r[4] & 3;
-    if (p <= P_RUN) seen[pl][p] = now;
+    if (p <= P_RUN) seen[pl][p] = now;   /* (for every player: in a match or not) */
     else if (p == 5) seen_match[pl] = now;
+    if (!ours(pl)) { c->r[3] = mr8(live + 0x3A) ? 2 : mr8(live + 0x3E) ? 1 : 0; return; }   /* as the game has it */
     if (ENV("RT_CTLQLOG")) {   /* debug: who asks, for which player */
         static u32 lastlr[64]; static int nl;
         u32 key = c->lr ^ ((u32)pl << 30);
@@ -200,6 +200,9 @@ static int pressed_now(int pl, Action a) {   /* held this tick, not last tick */
     was[pl][a] = (u8)v;
     return p;
 }
+
+/* is the player on channel ch outside a match (menus, the main menu ...)? */
+int controls_in_menu(int ch) { return part_of(ch & 3) == P_MENU; }
 
 /* once per retrace, before the players' remotes are built */
 void controls_begin_tick(void) {

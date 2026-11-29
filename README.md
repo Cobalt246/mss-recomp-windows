@@ -41,6 +41,20 @@ new folder. Your saves and controls are kept separately (in `%APPDATA%\mss-recom
 
 ## Controls
 
+Up to four players, each with their own **control mode**, device and bindings (launcher: Controls tab,
+pick the player at the top):
+
+| Mode | What it is |
+|---|---|
+| **Gamepad** | this port's controls (below): every action bindable, the Nunchuk scheme with batting and pitching sideways; the game's Controls screen can't change it |
+| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii |
+| **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
+
+Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,
+controller 1-4 (in the order Windows lists them; the launcher shows their names) or Wii Remote 1-4.
+Player 1 starts as Gamepad on any device; the others are off until set up. In netplay everybody plays
+with their own Player 1 settings.
+
 Every action in the game has its own binding, and any key, mouse button or controller input can be
 bound to it: Xbox (XInput) and PlayStation / Switch pads by name, any other (DirectInput) controller by
 its raw buttons, sticks, triggers and hats. Several actions can share an input; each one only works in
@@ -75,8 +89,8 @@ one style, or bring back the game's own Wii Remote icons.
 How it works: the game itself only understands a Wii Remote, in three styles. The runtime plays it
 with the Nunchuk style everywhere (so fielders and runners are yours and Toy Field works) and switches
 to the sideways style for batting and pitching (tap / hold swings and pitches), feeding the game only
-the inputs of the style in use; the in-game Controls screen has no effect. `RT_CONTROLS=wii` turns
-this off and gives the game's own styles, as on a Wii. Real Wii Remotes aren't supported on Windows.
+the inputs of the style in use; for Gamepad players the in-game Controls screen has no effect.
+`RT_CONTROLS=wii` turns this off and gives the game's own styles, as on a Wii.
 
 ## Settings
 
@@ -174,6 +188,7 @@ run `build-windows.bat` again.
 - `runtime/runtime.c` – guest memory map, DOL loader, low-memory boot state, CPU services
 - `runtime/threads.c` – guest threads as host coroutines (fibers on Windows); interrupts at safe points
 - `runtime/disc.c`, `hle.c`, `ios.c` – disc access through the FST; SDK replacements; NAND saves
+- `runtime/wiimote_hid.c` – real Wii Remotes paired with Windows (HID reports: buttons, accelerometer, IR, Nunchuk, rumble, LEDs)
 - `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
   translation into the game's Wii Remote / Nunchuk styles, part by part of a match
 - `runtime/glyphs.c` – the game's button icons redrawn with the bound inputs

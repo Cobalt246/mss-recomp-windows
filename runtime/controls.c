@@ -14,8 +14,9 @@
  * Which part is active follows from which code asked recently; the running code doesn't ask, it is
  * recognised by fn_8032D154 (reads the style byte while runners are controlled).
  *
- * RT_CONTROLS=wii: the game's own schemes, as on a Wii (the Wii-button actions and the menu actions
- * still work; pick the scheme in the game's Controls screen). */
+ * All this is for players in control mode 1 (gamepad). Players with an emulated or a real Wii Remote
+ * (modes 2 and 3) play the game's own schemes, picked in its Controls screen, as on a Wii; their
+ * channels are left alone here. RT_CONTROLS=wii: every player as in mode 2 / 3. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,8 @@ int controls_own(void) {
     if (own < 0) own = !(ENV("RT_CONTROLS") && !strcmp(ENV("RT_CONTROLS"), "wii"));
     return own;
 }
+/* is the remote on channel ch driven by a mode 1 (gamepad) player? */
+static int ours(int ch) { return controls_own() && ch >= 0 && ch < 4 && g_wii[ch].mode == MODE_GAMEPAD; }
 
 /* ---------------------------------------------------------------- which part of the game */
 
@@ -70,7 +73,7 @@ static int part_of(int pl) {
     if (best == P_MENU) return RECENT(seen_match[pl]) ? P_FIELD : P_MENU;
     return RECENT(seen[pl][best]) || RECENT(seen_match[pl]) ? best : P_MENU;
 }
-static int local_player(void) { return 0; }
+static int local_player(void) { return wpad_channel_of(0); }
 static int part(void) { return part_of(local_player()); }
 /* a match is running but no batting / pitching / fielding / running code asks about this player:
  * replays, highlights, celebrations, scene changes */
@@ -104,7 +107,7 @@ static int caller_part(u32 lr) {
 /* fn_8015BA5C(this, s8 player): control type */
 void FN_fn_8015BA5C(CPU *c) {
     u32 live = mr32(LIVE_SETTINGS) + (u32)(s32)(s8)c->r[4];
-    if (!controls_own()) { c->r[3] = mr8(live + 0x3A) ? 2 : mr8(live + 0x3E) ? 1 : 0; return; }
+    if (!ours((s32)(s8)c->r[4] & 3)) { c->r[3] = mr8(live + 0x3A) ? 2 : mr8(live + 0x3E) ? 1 : 0; return; }   /* as the game has it */
     int p = caller_part(c->lr), pl = (s32)(s8)c->r[4] & 3;
     if (p <= P_RUN) seen[pl][p] = now;
     else if (p == 5) seen_match[pl] = now;
@@ -121,7 +124,7 @@ void FN_fn_8015BA5C(CPU *c) {
     c->r[3] = p == P_BAT || p == P_PITCH ? 2 : 1;
 }
 
-static int sideways_part(int pl) { int p = part_of(pl); return p == P_BAT || p == P_PITCH; }
+static int sideways_part(int pl) { int p = part_of(pl); return ours(pl) && (p == P_BAT || p == P_PITCH); }
 
 /* fn_8015AF04 reads the style (and Nunchuk) bytes itself on the per-frame input path: the players
  * batting or pitching see the sideways style and no Nunchuk */
@@ -169,12 +172,12 @@ static int exact_pointer(CPU *c, void *user) {
     void rt_call_original(CPU *c, u32 addr);
     rt_call_original(c, 0x805FCE10u);
     s32 n = (s32)c->r[3];
-    if (chan != 0 || !g_pad.ir_valid) return 1;
+    if (chan < 0 || chan > 3 || !(g_wii[chan].flags & WF_IR)) return 1;   /* real remotes: KPAD's own pointer */
     for (s32 i = 0; i < n && i < 16; i++) {
         u32 st = buf + 0x84 * (u32)i;
         if ((s8)mr8(st + 0x5E) <= 0) continue;   /* KPAD doesn't see the pointer (off screen) */
-        mw32(st + 0x20, f2u(g_pad.ir_x));
-        mw32(st + 0x24, f2u(g_pad.ir_y));
+        mw32(st + 0x20, f2u(g_wii[chan].ir_x));
+        mw32(st + 0x24, f2u(g_wii[chan].ir_y));
     }
     return 1;
 }
@@ -191,32 +194,39 @@ void controls_init(void) {
 
 /* ---------------------------------------------------------------- actions -> Wii Remote + Nunchuk */
 
-ControlsOut g_ctl;
-
-static int pressed_now(Action a) {   /* held this tick, not last tick */
-    static u8 was[ACT_COUNT];
-    int v = input_pressed(a), p = v && !was[a];
-    was[a] = (u8)v;
+static int pressed_now(int pl, Action a) {   /* held this tick, not last tick */
+    static u8 was[4][ACT_COUNT];
+    int v = input_pressed_p(pl, a), p = v && !was[pl][a];
+    was[pl][a] = (u8)v;
     return p;
 }
 
-void controls_tick(void) {
+/* once per retrace, before the players' remotes are built */
+void controls_begin_tick(void) {
     now++;
-    memset(&g_ctl, 0, sizeof g_ctl);
-    int p = controls_own() ? part() : P_MENU;
-    static int last_p = -1;
-    if (p != last_p && ENV("RT_CTLLOG")) fprintf(stderr, "controls: %s (frame %llu)\n", PNAME[p], (unsigned long long)g_gpu.frames);
-    last_p = p;
-    if (controls_own()) {   /* the game's own style setting stays upright: only this file picks schemes */
-        for (int i = 0; i < 4; i++) mw8(STYLE_TABLE + 3 * i, 0);
-        u32 live = mr32(LIVE_SETTINGS);
-        if (live >= 0x80000000u && live < 0x81800000u) for (int i = 0; i < 4; i++) mw8(live + 0x3A + i, 0);
+    if (!controls_own()) return;
+    /* the mode 1 players' style setting stays upright (the Controls screen can't change it): only this
+     * file picks their schemes */
+    u32 live = mr32(LIVE_SETTINGS);
+    for (int ch = 0; ch < 4; ch++) {
+        if (!ours(ch)) continue;
+        mw8(STYLE_TABLE + 3 * ch, 0);
+        if (live >= 0x80000000u && live < 0x81800000u) mw8(live + 0x3A + ch, 0);
     }
+}
+
+/* mode 1: player pl's bound actions as the remote on channel ch gets them this retrace */
+void controls_tick(int pl, int ch, ControlsOut *out) {
+    memset(out, 0, sizeof *out);
+    int p = controls_own() ? part_of(ch) : P_MENU;
+    static int last_p[4] = {-1, -1, -1, -1};
+    if (p != last_p[ch] && ENV("RT_CTLLOG")) fprintf(stderr, "controls: player %d %s (frame %llu)\n", pl + 1, PNAME[p], (unsigned long long)g_gpu.frames);
+    last_p[ch] = p;
     u16 b = 0;
     float sx = 0, sy = 0;   /* Nunchuk stick, -1..1, +y down */
     int shake = 0;
-#define V(a) input_value(ACT_##a)
-#define HELD(a) input_pressed(ACT_##a)
+#define V(a) input_value_p(pl, ACT_##a)
+#define HELD(a) input_pressed_p(pl, ACT_##a)
 
     /* everywhere */
     if (HELD(PAUSE)) b |= WII_PLUS;
@@ -226,9 +236,9 @@ void controls_tick(void) {
     if (HELD(WII_B)) b |= WII_B;
     if (HELD(WII_1)) b |= WII_1;
     if (HELD(WII_2)) b |= WII_2;
-    if (HELD(WII_C)) g_ctl.nc_c = 1;
-    if (HELD(WII_Z)) g_ctl.nc_z = 1;
-    if (pressed_now(ACT_WII_SHAKE)) shake = 1;
+    if (HELD(WII_C)) out->nc_c = 1;
+    if (HELD(WII_Z)) out->nc_z = 1;
+    if (pressed_now(pl, ACT_WII_SHAKE)) shake = 1;
 
     switch (p) {
     case P_MENU:
@@ -239,10 +249,10 @@ void controls_tick(void) {
         if (HELD(MENU_LEFT)) b |= WII_LEFT;
         if (HELD(MENU_RIGHT)) b |= WII_RIGHT;
         /* character select: star player on 2 (C with a Nunchuk), special ability on 1 (Z) */
-        if (HELD(MENU_STAR)) { b |= WII_2; g_ctl.nc_c = 1; }
-        if (HELD(MENU_ABILITY)) { b |= WII_1; g_ctl.nc_z = 1; }
-        g_ctl.ptr_dx = V(POINTER_RIGHT) - V(POINTER_LEFT);
-        g_ctl.ptr_dy = V(POINTER_DOWN) - V(POINTER_UP);
+        if (HELD(MENU_STAR)) { b |= WII_2; out->nc_c = 1; }
+        if (HELD(MENU_ABILITY)) { b |= WII_1; out->nc_z = 1; }
+        out->ptr_dx = V(POINTER_RIGHT) - V(POINTER_LEFT);
+        out->ptr_dy = V(POINTER_DOWN) - V(POINTER_UP);
         /* the Nunchuk stick is there too, as on a Wii: Toy Field's fielders move with it during the slots
          * and the pitch, when no game code asks which scheme is in use */
         sx = V(FIELD_RIGHT) - V(FIELD_LEFT);
@@ -279,35 +289,35 @@ void controls_tick(void) {
     case P_FIELD:
         sx = V(FIELD_RIGHT) - V(FIELD_LEFT);
         sy = V(FIELD_DOWN) - V(FIELD_UP);
-        if (pressed_now(ACT_FIELD_THROW) | pressed_now(ACT_FIELD_DASH)) shake = 1;
+        if (pressed_now(pl, ACT_FIELD_THROW) | pressed_now(pl, ACT_FIELD_DASH)) shake = 1;
         if (HELD(FIELD_JUMP)) b |= WII_A;
         if (HELD(FIELD_ATTACK)) b |= WII_B;
-        if (HELD(FIELD_SWAP)) g_ctl.nc_z = 1;
+        if (HELD(FIELD_SWAP)) out->nc_z = 1;
         break;
     case P_RUN:
         sx = V(RUN_RIGHT) - V(RUN_LEFT);
         sy = V(RUN_DOWN) - V(RUN_UP);
         if (HELD(RUN_ADVANCE)) b |= WII_A;
         if (HELD(RUN_RETURN)) b |= WII_B;
-        if (pressed_now(ACT_RUN_DASH)) shake = 1;
+        if (pressed_now(pl, ACT_RUN_DASH)) shake = 1;
         break;
     }
-    if (controls_own() && cutscene(local_player())) {   /* any button skips (the game wants A) */
+    if (controls_own() && cutscene(ch)) {   /* any button skips (the game wants A) */
         static const Action ANY[] = {ACT_FIELD_JUMP, ACT_FIELD_THROW, ACT_FIELD_DASH, ACT_FIELD_ATTACK, ACT_BAT_SWING, ACT_BAT_BUNT,
                                      ACT_PITCH_THROW, ACT_RUN_ADVANCE, ACT_RUN_RETURN, ACT_RUN_DASH, ACT_MENU_CONFIRM, ACT_MENU_BACK};
-        for (unsigned i = 0; i < sizeof ANY / sizeof *ANY; i++) if (input_pressed(ANY[i])) b |= WII_A;
+        for (unsigned i = 0; i < sizeof ANY / sizeof *ANY; i++) if (input_pressed_p(pl, ANY[i])) b |= WII_A;
     }
     if (p != P_MENU) {   /* items, any part of a match */
-        g_ctl.ptr_dx = V(ITEM_AIM_RIGHT) - V(ITEM_AIM_LEFT);
-        g_ctl.ptr_dy = V(ITEM_AIM_DOWN) - V(ITEM_AIM_UP);
-        if (HELD(ITEM_FIRE)) g_ctl.nc_z = 1;
+        out->ptr_dx = V(ITEM_AIM_RIGHT) - V(ITEM_AIM_LEFT);
+        out->ptr_dy = V(ITEM_AIM_DOWN) - V(ITEM_AIM_UP);
+        if (HELD(ITEM_FIRE)) out->nc_z = 1;
     }
 #undef V
 #undef HELD
-    g_ctl.buttons = b;
-    g_ctl.nc_x = sx < -1 ? -1 : sx > 1 ? 1 : sx;
-    g_ctl.nc_y = sy < -1 ? -1 : sy > 1 ? 1 : sy;
-    if (shake && !g_pad.swing_t) wpad_start_swing();
+    out->buttons = b;
+    out->nc_x = sx < -1 ? -1 : sx > 1 ? 1 : sx;
+    out->nc_y = sy < -1 ? -1 : sy > 1 ? 1 : sy;
+    out->shake = shake;
 }
 
 int controls_nunchuk(void) { return controls_own(); }   /* a Nunchuk is always attached in our scheme */
@@ -320,6 +330,22 @@ int controls_nunchuk(void) { return controls_own(); }   /* a Nunchuk is always a
 int controls_glyph_actions(int icon, int out[4]) {
     int p = controls_own() ? part() : P_MENU, n = 0;
 #define ONE(a) (out[0] = ACT_##a, 1)
+    if (input_player_mode(0) == MODE_WIIMOTE) {   /* mode 2: each icon is its own button */
+        switch (icon) {
+        case GI_A: return ONE(WM_A);
+        case GI_B: return ONE(WM_B);
+        case GI_1: return ONE(WM_1);
+        case GI_2: return ONE(WM_2);
+        case GI_PLUS: return ONE(WM_PLUS);
+        case GI_MINUS: return ONE(WM_MINUS);
+        case GI_HOME: return ONE(WM_HOME);
+        case GI_C: return ONE(NC_C);
+        case GI_Z: return ONE(NC_Z);
+        case GI_SHAKE: return ONE(WM_SHAKE);
+        case GI_DPAD: out[0] = ACT_WM_UP; out[1] = ACT_WM_DOWN; out[2] = ACT_WM_LEFT; out[3] = ACT_WM_RIGHT; return 4;
+        }
+        return 0;
+    }
     switch (icon) {
     case GI_A: n = p == P_MENU ? ONE(MENU_CONFIRM) : p == P_FIELD ? ONE(FIELD_JUMP) : p == P_RUN ? ONE(RUN_ADVANCE) : 0; break;
     case GI_B: n = p == P_MENU ? ONE(MENU_BACK) : p == P_FIELD ? ONE(FIELD_ATTACK) : p == P_RUN ? ONE(RUN_RETURN) : 0; break;

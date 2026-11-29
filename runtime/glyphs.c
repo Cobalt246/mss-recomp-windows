@@ -51,6 +51,7 @@ typedef struct { char bind[4][48]; int n; } IconBind;   /* n = 0: keep the game'
 static void icon_bindings(int icon, int style, IconBind *ib) {
     int acts[4];
     memset(ib, 0, sizeof *ib);
+    if (input_player_mode(0) == MODE_REAL) return;   /* a real Wii Remote: the game's own icons */
     int n = controls_glyph_actions(icon, acts);
     for (int i = 0; i < n; i++)
         if (!input_binding_for((Action)acts[i], style, ib->bind[i], sizeof ib->bind[i])) {

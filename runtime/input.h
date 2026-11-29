@@ -70,7 +70,36 @@
     X(WII_2,             "Wii Remote 2",              "Wii buttons (close plays, anything else)")   \
     X(WII_C,             "Nunchuk C",                 "Wii buttons (close plays, anything else)")   \
     X(WII_Z,             "Nunchuk Z",                 "Wii buttons (close plays, anything else)")   \
-    X(WII_SHAKE,         "Shake the Wii Remote",      "Wii buttons (close plays, anything else)")
+    X(WII_SHAKE,         "Shake the Wii Remote",      "Wii buttons (close plays, anything else)")   \
+    /* control mode 2: the Wii Remote and Nunchuk themselves, as in an emulator */                  \
+    X(WM_A,             "A", "Emulated Wii Remote") \
+    X(WM_B,             "B", "Emulated Wii Remote") \
+    X(WM_1,             "1", "Emulated Wii Remote") \
+    X(WM_2,             "2", "Emulated Wii Remote") \
+    X(WM_PLUS,          "Plus (+)", "Emulated Wii Remote") \
+    X(WM_MINUS,         "Minus (-)", "Emulated Wii Remote") \
+    X(WM_HOME,          "HOME", "Emulated Wii Remote") \
+    X(WM_UP,            "D-pad up", "Emulated Wii Remote") \
+    X(WM_DOWN,          "D-pad down", "Emulated Wii Remote") \
+    X(WM_LEFT,          "D-pad left", "Emulated Wii Remote") \
+    X(WM_RIGHT,         "D-pad right", "Emulated Wii Remote") \
+    X(WM_SWING,         "Swing sideways (batting)", "Emulated Wii Remote") \
+    X(WM_THROW,         "Swing down, overhand (pitching: once to pull up, again to throw; fielders' throws)", "Emulated Wii Remote") \
+    X(WM_SHAKE,         "Shake (dash, cheer)", "Emulated Wii Remote") \
+    X(WM_POINT_UP,      "Pointer up", "Emulated Wii Remote") \
+    X(WM_POINT_DOWN,    "Pointer down", "Emulated Wii Remote") \
+    X(WM_POINT_LEFT,    "Pointer left", "Emulated Wii Remote") \
+    X(WM_POINT_RIGHT,   "Pointer right", "Emulated Wii Remote") \
+    X(WM_TILT_LEFT,     "Tilt left", "Emulated Wii Remote") \
+    X(WM_TILT_RIGHT,    "Tilt right", "Emulated Wii Remote") \
+    X(WM_TILT_UP,       "Tilt up (point the tip up)", "Emulated Wii Remote") \
+    X(WM_TILT_DOWN,     "Tilt down (point the tip down)", "Emulated Wii Remote") \
+    X(NC_C,             "Nunchuk C", "Emulated Wii Remote") \
+    X(NC_Z,             "Nunchuk Z", "Emulated Wii Remote") \
+    X(NC_UP,            "Nunchuk stick up", "Emulated Wii Remote") \
+    X(NC_DOWN,          "Nunchuk stick down", "Emulated Wii Remote") \
+    X(NC_LEFT,          "Nunchuk stick left", "Emulated Wii Remote") \
+    X(NC_RIGHT,         "Nunchuk stick right", "Emulated Wii Remote")
 
 typedef enum {
 #define X(id, label, group) ACT_##id,
@@ -91,3 +120,14 @@ enum { GS_KEYBOARD, GS_XBOX, GS_PLAYSTATION, GS_NINTENDO, GS_GENERIC };
 int input_glyph_style(void);        /* GS_*: the device last used (RT_GLYPHS=keyboard|xbox|ps|nintendo forces one) */
 /* the action's first binding on that kind of device ("pad:a", "key:Space", ...); 0 if it has none */
 int input_binding_for(Action a, int style, char *out, int n);
+
+/* players 1-4 (index 0-3): each has a control mode, a device and their own bindings ([Player n] in
+ * controls.ini). In netplay every machine uses its player 1 settings for its own remote. */
+enum { MODE_OFF, MODE_GAMEPAD, MODE_WIIMOTE, MODE_REAL };   /* 1 our schemes, 2 an emulated remote, 3 a real one */
+int input_player_mode(int pl);
+int input_player_nunchuk(int pl);    /* mode 2: a Nunchuk is plugged in */
+int input_player_wiimote(int pl);    /* mode 3: which paired Wii Remote (0-3) */
+int input_player_mouse(int pl);      /* the keyboard and mouse belong to this player */
+float input_value_p(int pl, Action a);
+int input_pressed_p(int pl, Action a);
+int input_list_pads_main(void);      /* `mss --list-pads`: the connected controllers, in order */

@@ -476,7 +476,9 @@ static void rumble(void) {
     tick++;
     for (int pl = 0; pl < NPL; pl++) {
         if (pmode[pl] != MODE_GAMEPAD && pmode[pl] != MODE_WIIMOTE) continue;
-        int on = g_motor[wpad_channel_of(pl)] && !(e && !strcmp(e, "0"));
+        int ch = wpad_channel_of(pl);
+        if (ch < 0) continue;   /* netplay: only player 1 plays here */
+        int on = g_motor[ch] && !(e && !strcmp(e, "0"));
         if (!on && !was[pl]) continue;
         if (on && was[pl] && tick % 4) continue;   /* renew about every 4 polls; each call lasts 150 ms */
         for (int i = 0; i < MAXPAD; i++) {

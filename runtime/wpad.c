@@ -77,7 +77,8 @@ static void scripted_input(void) {
     if (ptr) { g_pad.ir_valid = 1; g_pad.ir_x = px; g_pad.ir_y = py; }
     /* P / Q: hold the remote pointing up / down (gravity along the remote's length) instead of flat */
     g_pad.rest_y = (float)pose; g_pad.rest_z = pose ? 0.0f : 1.0f;
-    if (swing && !sw[0].t) { sw[0].t = 1; sw[0].gesture = swing - 1; }
+    Swing *w = &sw[wpad_channel_of(0) & 3];
+    if (swing && !w->t) { w->t = 1; w->gesture = swing - 1; }
 }
 
 /* a swing as the accelerometer sees it (in g, sampled per retrace): a fast sideways spike while the
@@ -92,8 +93,8 @@ static const float swing_z[] = {1.2f, 1.6f, 2.2f, 2.6f, 2.4f, 2.0f, 1.5f, 1.0f, 
  * (T, or Y with the face axis mirrored) */
 static const float throw_y[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f, 3.0f, 3.5f, 3.0f, 2.0f, 0.8f, 0.0f};
 static const float throw_z[] = {-1.5f, -3.0f, -3.5f, -3.5f, -3.0f, -2.0f, 0.0f, 0.3f, 0.5f, 0.3f, 0.0f, 0.0f, 0.0f};
-void wpad_start_swing(void) { sw[0].t = 1; sw[0].gesture = 0; }
-void wpad_start_gesture(int g) { sw[0].t = 1; sw[0].gesture = g; }
+void wpad_start_swing(void) { Swing *w = &sw[wpad_channel_of(0) & 3]; w->t = 1; w->gesture = 0; }
+void wpad_start_gesture(int g) { Swing *w = &sw[wpad_channel_of(0) & 3]; w->t = 1; w->gesture = g; }
 /* the accelerometer this retrace (g): the resting pose plus the gesture being played, if any */
 static void motion(Swing *s, const float rest[3], float acc[3]) {
     acc[0] = rest[0]; acc[1] = rest[1]; acc[2] = rest[2];
@@ -183,7 +184,7 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
     } else { px = &pptr[pl][0]; py = &pptr[pl][1]; }
     if (pdx || pdy) { *px = clamp1(*px + pdx * 0.035f); *py = clamp1(*py + pdy * 0.035f); }
     if (valid) { f->flags |= WF_IR; f->ir_x = *px; f->ir_y = *py; }
-    if (ch == 0) {   /* scripted input (RT_INPUT), mods and the Linux Wii Remote drive channel 0 too */
+    if (pl == 0) {   /* scripted input (RT_INPUT), mods and the Linux Wii Remote drive player 1's remote too */
         btn |= g_pad.buttons | g_wm.buttons;
         nx += g_pad.nc_x; ny += g_pad.nc_y; nc |= g_pad.nc_c; nz |= g_pad.nc_z;
         if (g_pad.rest_y || g_pad.rest_z != 1.0f) { rest[0] = 0; rest[1] = g_pad.rest_y; rest[2] = g_pad.rest_z; }
@@ -195,8 +196,8 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
     int t0 = sw[ch].t, g0 = sw[ch].gesture;
     motion(&sw[ch], rest, acc);
     if (ENV("RT_SWLOG") && t0) fprintf(stderr, "swing ch%d t%d g%d acc %.2f %.2f %.2f (tick %llu)\n", ch, t0, g0, acc[0], acc[1], acc[2], (unsigned long long)ticks);
-    if (ch == 0 && g_wm.present && g_wm.have_accel && !sw[0].t) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
-    if (ch == 0) { g_pad.acc_x = acc[0]; g_pad.acc_y = acc[1]; g_pad.acc_z = acc[2]; g_pad.swing_t = sw[0].t; }
+    if (pl == 0 && g_wm.present && g_wm.have_accel && !sw[ch].t) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
+    if (pl == 0) { g_pad.acc_x = acc[0]; g_pad.acc_y = acc[1]; g_pad.acc_z = acc[2]; g_pad.swing_t = sw[ch].t; }
     for (int k = 0; k < 3; k++) f->acc[k] = (s16)(acc[k] * 100);
     if (nunchuk) {
         f->flags |= WF_NUNCHUK;

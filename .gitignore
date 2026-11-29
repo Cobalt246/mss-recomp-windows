@@ -1,5 +1,6 @@
 # generated from the game's main.dol and build outputs: never commit
 build/
+build-*/
 *.dol
 *.o
 # your game (disc images) and downloaded tools: never commit

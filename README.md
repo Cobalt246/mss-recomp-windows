@@ -64,7 +64,7 @@ or controller input; right-click to remove one or reset it. They're saved in
 The defaults are a starting point (controller: Cross / A = confirm, swing, pitch, throw, advance; Circle /
 B = back, return runners; Square / X = dash, bunt; Triangle / Y = star swing / pitch, jump; left stick =
 move; right stick = pointer; keyboard: Space, arrows, WASD, Z, ...). The pointer follows the mouse
-exactly (the Wii's pointer smoothing is off). Esc quits.
+exactly (the Wii's pointer smoothing is off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
 
 **Button icons:** the game's Wii Remote button icons (in menus, hints and the control guides) are
 redrawn with your own controls: the icon for "A" in a menu shows your Confirm binding, the "2" while
@@ -88,7 +88,7 @@ the session without changing anyone's own. Details and status: [docs/NETPLAY.md]
 
 ## Settings
 
-The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, and a log window for troubleshooting
+The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, texture packs, controller rumble, and a log window for troubleshooting
 (otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
 folders. Without the launcher, `mss.exe` reads the same options as environment variables:
 
@@ -101,6 +101,8 @@ folders. Without the launcher, `mss.exe` reads the same options as environment v
 | `RT_MODS=a.dll;b.dll` | load mods |
 | `RT_CONTROLS=wii` | the game's own Wii Remote control styles instead of the bindings |
 | `RT_GLYPHS=xbox` | button icons in one style (`xbox`, `ps`, `nintendo`, `keyboard`), or `off` for the Wii Remote icons |
+| `RT_RUMBLE=0` | no controller rumble (the game's Wii Remote rumble goes to every connected controller) |
+| `RT_TEXDUMP=1`, `RT_TEXPACKS=0` | dump the game's textures as PNGs / don't load texture packs (see Texture packs) |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
 
 Any window shape works and the window can be resized live: the picture fills it with nothing stretched
@@ -127,6 +129,18 @@ MSYS2 packages for GCC, make, SDL2 and Python, then runs the one-step build in `
 Running `build-windows.bat` again skips whatever is already done, so after changing the code it just
 recompiles. `build\mss.exe` with no arguments plays `build\disc`; `mss.exe <main.dol> <extracted disc
 folder>` plays any other extracted copy.
+
+## Texture packs
+
+Any of the game's textures can be replaced with your own pictures (higher resolution ones too). Put
+the PNGs in `%APPDATA%\mss-recomp\textures` (the launcher's Game tab has an **Open textures folder**
+button), in any subfolders. They're named the way Dolphin names custom textures
+(`tex1_<width>x<height>_<hash>[_<palette hash>]_<format>.png`), so packs and tools made for Dolphin work
+the same way.
+
+To make one: tick **Dump the game's textures** in the launcher (or `RT_TEXDUMP=1`) and play; every
+texture the game shows is saved once to `textures\dump`. Edit the ones you want, at any size, and put
+them in `textures` (outside `dump`). `RT_TEXPACKS=0` turns packs off.
 
 ## Mods
 
@@ -163,6 +177,7 @@ run `build-windows.bat` again.
 - `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
   translation into the game's Wii Remote / Nunchuk styles, part by part of a match
 - `runtime/glyphs.c` – the game's button icons redrawn with the bound inputs
+- `runtime/texpack.c` – texture packs and dumps (Dolphin-style names, PNG through Windows' GDI+)
 - `runtime/net.c` – netplay: session setup and the lockstep input exchange
 - `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)
 - `tools/launcher/Launcher.cs` – the launcher (controls and options, Windows Forms)

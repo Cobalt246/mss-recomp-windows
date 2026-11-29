@@ -103,6 +103,8 @@ static void (*SDL_JoystickUpdate_)(void);
 static void (*SDL_GameControllerUpdate_)(void);
 static const char *(*SDL_JoystickName_)(void *);
 static int (*SDL_GameControllerGetType_)(void *);   /* optional (SDL 2.0.12+) */
+static int (*SDL_GameControllerRumble_)(void *, u16, u16, u32);   /* optional (SDL 2.0.9+) */
+static int (*SDL_JoystickRumble_)(void *, u16, u16, u32);
 #define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
 static int sdl_syms(void) {
     return SYM(SDL_GetKeyboardState) && SYM(SDL_GetMouseState) && SYM(SDL_GetScancodeFromName) && SYM(SDL_GetScancodeName) &&
@@ -110,7 +112,7 @@ static int sdl_syms(void) {
            SYM(SDL_GameControllerGetAxis) && SYM(SDL_JoystickOpen) && SYM(SDL_JoystickGetButton) && SYM(SDL_JoystickGetAxis) &&
            SYM(SDL_JoystickGetHat) && SYM(SDL_JoystickNumButtons) && SYM(SDL_JoystickNumAxes) && SYM(SDL_JoystickNumHats) &&
            SYM(SDL_JoystickGetAttached) && SYM(SDL_JoystickUpdate) && SYM(SDL_GameControllerUpdate) && SYM(SDL_JoystickName) &&
-           (SYM(SDL_GameControllerGetType), 1);
+           (SYM(SDL_GameControllerGetType), SYM(SDL_GameControllerRumble), SYM(SDL_JoystickRumble), 1);
 }
 
 static int find(const char *const *names, int n, const char *s) {
@@ -327,6 +329,21 @@ static void track_device(const u8 *keys, u32 mouse) {
         for (int i = 0; i < MAXPAD; i++) if (joys[i]) { last_style = pad_style(i); return; }
 }
 
+/* the game's rumble (the local player's Wii Remote motor) on every controller; RT_RUMBLE=0 turns it off */
+static void rumble(void) {
+    static int was, tick;
+    const char *e = ENV("RT_RUMBLE");
+    int on = g_motor[net_local_channel()] && !(e && !strcmp(e, "0"));   /* our own remote's motor */
+    if (!on && !was) return;
+    tick++;
+    if (on && was && tick % 4) return;   /* renew about every 4 polls; each call lasts 150 ms */
+    for (int i = 0; i < MAXPAD; i++) {
+        if (gcs[i] && SDL_GameControllerRumble_) SDL_GameControllerRumble_(gcs[i], on ? 0x6000 : 0, on ? 0xC000 : 0, on ? 150 : 0);
+        else if (joys[i] && SDL_JoystickRumble_) SDL_JoystickRumble_(joys[i], on ? 0x6000 : 0, on ? 0xC000 : 0, on ? 150 : 0);
+    }
+    was = on;
+}
+
 int input_glyph_style(void) {
     const char *f = ENV("RT_GLYPHS");
     if (f) {
@@ -375,6 +392,7 @@ void input_poll(void) {
     const u8 *keys = SDL_GetKeyboardState_(NULL);
     u32 mouse = SDL_GetMouseState_(NULL, NULL);
     track_device(keys, mouse);
+    rumble();
     for (int a = 0; a < ACT_COUNT; a++) {
         float v = 0;
         for (int k = 0; k < nbinds[a]; k++) { float f = binding_value(&binds[a][k], keys, mouse); if (f > v) v = f; }

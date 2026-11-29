@@ -1,6 +1,6 @@
 /* Window and presentation through SDL2, loaded at run time (no SDL headers needed). Without a display
- * (or without libSDL2) the renderer runs headless instead. Input: window events and Esc (quit) here,
- * the mouse pointer, and every bound action through input.c. */
+ * (or without libSDL2) the renderer runs headless instead. Input: window events, Esc (quit) and
+ * Alt+Enter / F11 (fullscreen) here, the mouse pointer, and every bound action through input.c. */
 #include "glapi.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -22,6 +22,8 @@ static u32 (*SDL_GetMouseState_)(int *, int *);
 static void (*SDL_GetWindowSize_)(void *, int *, int *);
 static const char *(*SDL_GetError_)(void);
 static void *(*SDL_GL_GetProcAddress_)(const char *);
+static int (*SDL_SetWindowFullscreen_)(void *, u32);
+static int (*SDL_ShowCursor_)(int);
 #define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
 
 /* SDL's global init isn't safe to run concurrently: video (GPU thread) and audio (game thread)
@@ -46,8 +48,8 @@ static int window_init_locked(int w, int h) {
         !SYM(SDL_GL_GetProcAddress))
         return 0;
     if (SDL_Init_(0x20 | 0x2000) != 0) { fprintf(stderr, "window: %s\n", SDL_GetError_()); return 0; }
-   
-   
+    SYM(SDL_SetWindowFullscreen);   /* optional */
+    SYM(SDL_ShowCursor);
     SDL_GL_SetAttribute_(17, 3);   /* SDL_GL_CONTEXT_MAJOR_VERSION */
     SDL_GL_SetAttribute_(18, 3);   /* MINOR */
     SDL_GL_SetAttribute_(21, 1);   /* PROFILE_MASK: core */
@@ -56,6 +58,7 @@ static int window_init_locked(int w, int h) {
     if (ENV("RT_FULLSCREEN")) flags |= 0x1001;   /* FULLSCREEN_DESKTOP: the monitor's own resolution and shape */
     win = SDL_CreateWindow_("Mario Super Sluggers", 0x2FFF0000, 0x2FFF0000, ENV("RT_43") ? 960 : 1280, 720, flags);
     if (!win || !SDL_GL_CreateContext_(win)) { fprintf(stderr, "window: %s\n", SDL_GetError_()); win = NULL; return 0; }
+    if (SDL_ShowCursor_) SDL_ShowCursor_(0);   /* over the window the game draws its own pointer */
     if (!gl_load(SDL_GL_GetProcAddress_)) { win = NULL; return 0; }
     SDL_GL_SetSwapInterval_(0);   /* pacing comes from the emulated VI */
     return 1;
@@ -83,8 +86,6 @@ int window_hidden_context(void) {
 #endif
 
 
-/* gamepad -> Wii Remote: A/B = A/B, X/Y = 1/2, Start/Back/Guide = +/-/HOME, d-pad or left stick =
- * d-pad, right stick moves the pointer, RT/RB = swing (and pitching pull-up), LT = throw */
 /* the SDL library for input.c (NULL without a window) */
 void *window_sdl_lib(void) { return win ? sdl : NULL; }
 
@@ -95,6 +96,16 @@ void window_poll(void) {
     while (SDL_PollEvent_(ev)) {
         u32 type = *(u32 *)ev;
         if (type == 0x100) rt_quit(0);   /* SDL_QUIT */
+        if (type == 0x300 && !ev[13]) {   /* SDL_KEYDOWN, not a repeat: Alt+Enter or F11 toggles fullscreen */
+            s32 sc = *(s32 *)(ev + 16);
+            u16 mod = *(u16 *)(ev + 24);
+            if ((sc == 68 || (sc == 40 && (mod & 0x0300))) && SDL_SetWindowFullscreen_) {
+                static int fs = -1;
+                if (fs < 0) fs = ENV("RT_FULLSCREEN") != NULL;
+                fs = !fs;
+                SDL_SetWindowFullscreen_(win, fs ? 0x1001 : 0);   /* FULLSCREEN_DESKTOP */
+            }
+        }
     }
     const u8 *k = SDL_GetKeyboardState_(NULL);
     if (k[41]) rt_quit(0);   /* Esc */

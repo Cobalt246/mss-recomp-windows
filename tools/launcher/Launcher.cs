@@ -179,6 +179,7 @@ class Launcher : Form {
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(ControlsPage());
         tabs.TabPages.Add(GamePage());
+        tabs.TabPages.Add(CheatsPage());
         tabs.TabPages.Add(NetplayPage());
 
         var play = new Button { Text = "Play", Font = new Font("Segoe UI", 12, FontStyle.Bold), Width = 160, Height = 44, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
@@ -477,6 +478,116 @@ class Launcher : Form {
 
     static void OpenFolder(string f) { Directory.CreateDirectory(f); Process.Start("explorer.exe", "\"" + f + "\""); }
 
+    // ---------------------------------------------------------------- cheats (Gecko codes)
+
+    class Cheat { public string Name; public List<string> Lines = new List<string>(); public bool On; public override string ToString() { return Name; } }
+    readonly List<Cheat> cheats = new List<Cheat>();
+    CheckedListBox cheatList;
+    string GeckoFile { get { return Path.Combine(data, "gecko.ini"); } }
+
+    void LoadCheats() {
+        cheats.Clear();
+        if (!File.Exists(GeckoFile)) return;
+        var enabled = new HashSet<string>();
+        string section = "";
+        Cheat cur = null;
+        foreach (string raw in File.ReadAllLines(GeckoFile)) {
+            string line = raw.TrimEnd();
+            if (line.StartsWith("[")) { section = line; cur = null; continue; }
+            if (section == "[Gecko_Enabled]" && line.StartsWith("$")) enabled.Add(line.Substring(1));
+            if (section != "[Gecko]") continue;
+            if (line.StartsWith("$")) { cur = new Cheat { Name = line.Substring(1) }; cheats.Add(cur); }
+            else if (cur != null && line.Length > 0) cur.Lines.Add(line);
+        }
+        foreach (var c in cheats) c.On = enabled.Contains(c.Name);
+    }
+
+    void SaveCheats() {
+        if (cheatList == null) return;
+        for (int i = 0; i < cheats.Count; i++) cheats[i].On = cheatList.GetItemChecked(i);
+        var sb = new StringBuilder("[Gecko]\r\n");
+        foreach (var c in cheats) { sb.Append("$" + c.Name + "\r\n"); foreach (var l in c.Lines) sb.Append(l + "\r\n"); }
+        sb.Append("[Gecko_Enabled]\r\n");
+        foreach (var c in cheats) if (c.On) sb.Append("$" + c.Name + "\r\n");
+        File.WriteAllText(GeckoFile, sb.ToString());
+    }
+
+    void RefreshCheats() {
+        cheatList.Items.Clear();
+        foreach (var c in cheats) cheatList.Items.Add(c, c.On);
+    }
+
+    TabPage CheatsPage() {
+        LoadCheats();
+        var page = new TabPage("Cheats");
+        var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
+            "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that only change the game's memory work; " +
+            "codes that patch the game's instructions (C2 / C0 lines) can't work on a recompiled game. Saved in gecko.ini " +
+            "(Dolphin's format: you can paste a [Gecko] section from Dolphin's game settings into it)." };
+        cheatList = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
+        RefreshCheats();
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4) };
+        var add = new Button { Text = "Add code...", AutoSize = true };
+        add.Click += (s, e) => {
+            var c = CheatDialog(null);
+            if (c != null) { SaveCheats(); cheats.Add(c); c.On = true; RefreshCheats(); SaveCheats(); }
+        };
+        var edit = new Button { Text = "Edit...", AutoSize = true };
+        edit.Click += (s, e) => {
+            int i = cheatList.SelectedIndex;
+            if (i < 0) return;
+            SaveCheats();
+            var c = CheatDialog(cheats[i]);
+            if (c != null) { c.On = cheats[i].On; cheats[i] = c; RefreshCheats(); SaveCheats(); }
+        };
+        var remove = new Button { Text = "Remove", AutoSize = true };
+        remove.Click += (s, e) => {
+            int i = cheatList.SelectedIndex;
+            if (i < 0) return;
+            SaveCheats();
+            cheats.RemoveAt(i);
+            RefreshCheats();
+            SaveCheats();
+        };
+        cheatList.DoubleClick += (s, e) => edit.PerformClick();
+        buttons.Controls.AddRange(new Control[] { add, edit, remove });
+        page.Controls.Add(cheatList);
+        page.Controls.Add(buttons);
+        page.Controls.Add(intro);
+        return page;
+    }
+
+    // a code's name and lines; null if cancelled or not a code
+    Cheat CheatDialog(Cheat old) {
+        var f = new Form { Text = old == null ? "Add Gecko code" : "Edit Gecko code", ClientSize = new Size(460, 380), StartPosition = FormStartPosition.CenterParent,
+                           FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, Font = Font };
+        var nl = new Label { Text = "Name", Location = new Point(10, 12), AutoSize = true };
+        var name = new TextBox { Location = new Point(10, 32), Width = 440, Text = old != null ? old.Name : "" };
+        var cl = new Label { Text = "Code (lines of two 8-digit hex numbers, like 04123456 00000001)", Location = new Point(10, 64), AutoSize = true };
+        var code = new TextBox { Location = new Point(10, 84), Width = 440, Height = 240, Multiline = true, ScrollBars = ScrollBars.Vertical,
+                                 Font = new Font("Consolas", 10), Text = old != null ? string.Join("\r\n", old.Lines.ToArray()) : "" };
+        var ok = new Button { Text = "OK", Location = new Point(290, 340), Width = 75, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Location = new Point(375, 340), Width = 75, DialogResult = DialogResult.Cancel };
+        f.Controls.AddRange(new Control[] { nl, name, cl, code, ok, cancel });
+        f.AcceptButton = ok;
+        f.CancelButton = cancel;
+        while (f.ShowDialog(this) == DialogResult.OK) {
+            var c = new Cheat { Name = name.Text.Trim() };
+            // accept the words however they were pasted: pairs of 8-digit hex numbers, one pair per line
+            var words = new List<string>();
+            foreach (string tok in code.Text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) {
+                if (tok.StartsWith("*") || tok.StartsWith("#")) continue;
+                uint dummy;
+                if (tok.Length == 8 && uint.TryParse(tok, System.Globalization.NumberStyles.HexNumber, null, out dummy)) words.Add(tok.ToUpperInvariant());
+            }
+            for (int i = 0; i + 1 < words.Count; i += 2) c.Lines.Add(words[i] + " " + words[i + 1]);
+            if (c.Name.Length == 0) { MessageBox.Show(f, "Give the code a name.", Text); continue; }
+            if (c.Lines.Count == 0 || words.Count % 2 != 0) { MessageBox.Show(f, "That doesn't look like a Gecko code (pairs of 8-digit hex numbers).", Text); continue; }
+            return c;
+        }
+        return null;
+    }
+
     // ---------------------------------------------------------------- play
 
     void Play(Dictionary<string, string> net) {
@@ -486,6 +597,7 @@ class Launcher : Form {
         }
         SaveControls();
         SaveOptions();
+        SaveCheats();
         var psi = new ProcessStartInfo(Game) { UseShellExecute = false, WorkingDirectory = dir };
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";

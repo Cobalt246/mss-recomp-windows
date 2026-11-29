@@ -146,6 +146,7 @@ void wpad_tick(CPU *c) {
     watch_tick(ticks);
     scripted_input();
     controls_tick();
+    gecko_tick();   /* Gecko codes (gecko.c), as the Wii's code handler runs them at each retrace */
     if (g_ctl.ptr_dx || g_ctl.ptr_dy) {   /* pointer / item aim actions move the pointer */
         g_pad.ir_x += g_ctl.ptr_dx * 0.035f;
         g_pad.ir_y += g_ctl.ptr_dy * 0.035f;

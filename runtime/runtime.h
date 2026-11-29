@@ -67,6 +67,7 @@ extern ControlsOut g_ctl;
 int controls_own(void);             /* our control scheme (default) or the game's own (RT_CONTROLS=wii) */
 int controls_nunchuk(void);         /* a Nunchuk is attached */
 void controls_init(void);
+void gecko_tick(void);              /* gecko.c: run the enabled Gecko codes */
 void controls_tick(void);           /* turn this tick's bound actions into g_ctl */
 /* the game's Wii button icons, which glyphs.c redraws with the bound inputs */
 enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_SHAKE, GI_COUNT };

@@ -130,6 +130,14 @@ Running `build-windows.bat` again skips whatever is already done, so after chang
 recompiles. `build\mss.exe` with no arguments plays `build\disc`; `mss.exe <main.dol> <extracted disc
 folder>` plays any other extracted copy.
 
+## Cheats (Gecko codes)
+
+The launcher's **Cheats** tab takes Gecko codes, the same as for Dolphin or a Wii: **Add code**, paste
+it, tick it. They're kept in `%APPDATA%\mss-recomp\gecko.ini` in Dolphin's format, so a `[Gecko]`
+section copied from Dolphin's game settings works too. Codes that change the game's memory work (RAM
+writes, button activators, on/off switches); codes that patch the game's instructions (`C2` / `C0`
+lines, writes into code) can't work, because the recompiled game doesn't run from those instructions.
+
 ## Texture packs
 
 Any of the game's textures can be replaced with your own pictures (higher resolution ones too). Put
@@ -177,6 +185,7 @@ run `build-windows.bat` again.
 - `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
   translation into the game's Wii Remote / Nunchuk styles, part by part of a match
 - `runtime/glyphs.c` – the game's button icons redrawn with the bound inputs
+- `runtime/gecko.c` – Gecko codes (cheats), run at every retrace
 - `runtime/texpack.c` – texture packs and dumps (Dolphin-style names, PNG through Windows' GDI+)
 - `runtime/net.c` – netplay: session setup and the lockstep input exchange
 - `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)

@@ -50,6 +50,13 @@ int controls_own(void);             /* our control scheme (default) or the game'
 int controls_nunchuk(void);         /* a Nunchuk is attached */
 void controls_init(void);
 void controls_tick(void);           /* turn this tick's bound actions into g_ctl */
+/* the game's Wii button icons, which glyphs.c redraws with the bound inputs */
+enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_SHAKE, GI_COUNT };
+int controls_glyph_actions(int icon, int out[4]);   /* the actions an icon stands for now (Action ids) */
+/* glyphs.c: the button font texture redrawn with the bound inputs (render thread) */
+int glyphs_is_button_font(int fmt, int w, int h, unsigned hash);
+unsigned glyphs_signature(void);    /* changes when the icons should look different */
+unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int *ow, int *oh);   /* malloc'd */
 void rt_quit(int code);              /* flush recordings, exit immediately */
 extern volatile sig_atomic_t g_quit_req;
 /* a real Wii Remote through Linux hid-wiimote (wiimote.c) */

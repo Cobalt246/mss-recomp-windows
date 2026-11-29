@@ -250,3 +250,41 @@ void controls_tick(void) {
 }
 
 int controls_nunchuk(void) { return controls_own(); }   /* a Nunchuk is always attached in our scheme */
+
+/* ---------------------------------------------------------------- on-screen button icons */
+
+/* the actions a Wii Remote / Nunchuk button icon stands for in the part of the game being played (the
+ * inverse of controls_tick); the d-pad icon gets the movement actions (2: left, right; 4: up, down,
+ * left, right). Falls back to the plain Wii-button action. Returns how many were written. */
+int controls_glyph_actions(int icon, int out[4]) {
+    int p = controls_own() ? part() : P_MENU, n = 0;
+#define ONE(a) (out[0] = ACT_##a, 1)
+    switch (icon) {
+    case GI_A: n = p == P_MENU ? ONE(MENU_CONFIRM) : p == P_FIELD ? ONE(FIELD_JUMP) : p == P_RUN ? ONE(RUN_ADVANCE) : 0; break;
+    case GI_B: n = p == P_MENU ? ONE(MENU_BACK) : p == P_FIELD ? ONE(FIELD_ATTACK) : p == P_RUN ? ONE(RUN_RETURN) : 0; break;
+    case GI_1: n = p == P_BAT ? ONE(BAT_BUNT) : p == P_PITCH ? ONE(PITCH_STAR) : 0; break;
+    case GI_2: n = p == P_BAT ? ONE(BAT_SWING) : p == P_PITCH ? ONE(PITCH_THROW) : 0; break;
+    case GI_Z: n = p == P_FIELD ? ONE(FIELD_SWAP) : p != P_MENU ? ONE(ITEM_FIRE) : 0; break;
+    case GI_SHAKE: n = p == P_FIELD ? ONE(FIELD_THROW) : p == P_RUN ? ONE(RUN_DASH) : 0; break;
+    case GI_PLUS: n = ONE(PAUSE); break;
+    case GI_MINUS: n = ONE(MINUS); break;
+    case GI_HOME: n = ONE(HOME); break;
+    case GI_DPAD: {
+        static const int Q[][4] = {
+            [P_MENU] = {ACT_MENU_UP, ACT_MENU_DOWN, ACT_MENU_LEFT, ACT_MENU_RIGHT},
+            [P_BAT] = {ACT_BAT_LEFT, ACT_BAT_RIGHT},
+            [P_PITCH] = {ACT_PITCH_LEFT, ACT_PITCH_RIGHT},
+            [P_FIELD] = {ACT_FIELD_UP, ACT_FIELD_DOWN, ACT_FIELD_LEFT, ACT_FIELD_RIGHT},
+            [P_RUN] = {ACT_RUN_UP, ACT_RUN_DOWN, ACT_RUN_LEFT, ACT_RUN_RIGHT}};
+        n = p == P_BAT || p == P_PITCH ? 2 : 4;
+        memcpy(out, Q[p], sizeof Q[p]);
+        break;
+    }
+    }
+#undef ONE
+    if (n) return n;
+    static const int WII[] = {[GI_A] = ACT_WII_A, [GI_B] = ACT_WII_B, [GI_1] = ACT_WII_1, [GI_2] = ACT_WII_2,
+                              [GI_C] = ACT_WII_C, [GI_Z] = ACT_WII_Z, [GI_SHAKE] = ACT_WII_SHAKE};
+    if (icon < (int)N(WII) && WII[icon]) { out[0] = WII[icon]; return 1; }
+    return 0;
+}

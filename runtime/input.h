@@ -79,3 +79,9 @@ float input_value(Action a);        /* 0..1: strongest of the action's bindings 
 int input_pressed(Action a);        /* held (value > 0.5) */
 const char *input_action_id(Action a);
 int input_capture_main(void);       /* `mss --capture-pad`: print the next controller input as a binding */
+
+/* on-screen button glyphs: which kind of device the player last used, and what to show for an action */
+enum { GS_KEYBOARD, GS_XBOX, GS_PLAYSTATION, GS_NINTENDO, GS_GENERIC };
+int input_glyph_style(void);        /* GS_*: the device last used (RT_GLYPHS=keyboard|xbox|ps|nintendo forces one) */
+/* the action's first binding on that kind of device ("pad:a", "key:Space", ...); 0 if it has none */
+int input_binding_for(Action a, int style, char *out, int n);

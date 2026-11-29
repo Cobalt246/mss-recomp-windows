@@ -40,6 +40,7 @@ static inline int gl_load(void *(*get)(const char *)) { (void)get; return 1; }
     X(glFramebufferTexture2D, PFNGLFRAMEBUFFERTEXTURE2DPROC)                         \
     X(glGenBuffers, PFNGLGENBUFFERSPROC)                                             \
     X(glGenFramebuffers, PFNGLGENFRAMEBUFFERSPROC)                                   \
+    X(glGenerateMipmap, PFNGLGENERATEMIPMAPPROC)                                     \
     X(glGenRenderbuffers, PFNGLGENRENDERBUFFERSPROC)                                 \
     X(glGenVertexArrays, PFNGLGENVERTEXARRAYSPROC)                                   \
     X(glGetProgramInfoLog, PFNGLGETPROGRAMINFOLOGPROC)                               \
@@ -87,6 +88,7 @@ GL_FUNCS(GL_DECLARE)
 #define glFramebufferTexture2D p_glFramebufferTexture2D
 #define glGenBuffers p_glGenBuffers
 #define glGenFramebuffers p_glGenFramebuffers
+#define glGenerateMipmap p_glGenerateMipmap
 #define glGenRenderbuffers p_glGenRenderbuffers
 #define glGenVertexArrays p_glGenVertexArrays
 #define glGetProgramInfoLog p_glGetProgramInfoLog

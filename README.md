@@ -66,6 +66,12 @@ B = back, return runners; Square / X = dash, bunt; Triangle / Y = star swing / p
 move; right stick = pointer; keyboard: Space, arrows, WASD, Z, ...). The pointer follows the mouse
 exactly (the Wii's pointer smoothing is off). Esc quits.
 
+**Button icons:** the game's Wii Remote button icons (in menus, hints and the control guides) are
+redrawn with your own controls: the icon for "A" in a menu shows your Confirm binding, the "2" while
+batting shows your Swing binding, and so on. They follow the device you're using: Xbox letters,
+PlayStation shapes, Nintendo letters, or keyboard keys and mouse buttons. The launcher's Game tab can fix
+one style, or bring back the game's own Wii Remote icons.
+
 How it works: the game itself only understands a Wii Remote, in three styles. The runtime plays it
 with the Nunchuk style everywhere (so fielders and runners are yours and Toy Field works) and switches
 to the sideways style for batting and pitching (tap / hold swings and pitches), feeding the game only
@@ -74,7 +80,7 @@ this off and gives the game's own styles, as on a Wii. Real Wii Remotes aren't s
 
 ## Settings
 
-The launcher's **Game** tab: fullscreen, 4:3, internal resolution, and a log window for troubleshooting
+The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, and a log window for troubleshooting
 (otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
 folders. Without the launcher, `mss.exe` reads the same options as environment variables:
 
@@ -86,6 +92,7 @@ folders. Without the launcher, `mss.exe` reads the same options as environment v
 | `RT_ASPECT_OFF=1` | stretch the picture instead of adapting the view to the window shape |
 | `RT_MODS=a.dll;b.dll` | load mods |
 | `RT_CONTROLS=wii` | the game's own Wii Remote control styles instead of the bindings |
+| `RT_GLYPHS=xbox` | button icons in one style (`xbox`, `ps`, `nintendo`, `keyboard`), or `off` for the Wii Remote icons |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
 
 Any window shape works and the window can be resized live: the picture fills it with nothing stretched
@@ -147,6 +154,7 @@ run `build-windows.bat` again.
 - `runtime/disc.c`, `hle.c`, `ios.c` – disc access through the FST; SDK replacements; NAND saves
 - `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
   translation into the game's Wii Remote / Nunchuk styles, part by part of a match
+- `runtime/glyphs.c` – the game's button icons redrawn with the bound inputs
 - `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)
 - `tools/launcher/Launcher.cs` – the launcher (controls and options, Windows Forms)
 - `runtime/gpu.c`, `gfx.c` – GX command stream decoding and the OpenGL renderer

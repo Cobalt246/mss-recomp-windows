@@ -365,7 +365,8 @@ static GLuint get_prog(const PipeKey *k) {
 static u8 tmem_tlut[1 << 20];   /* TMEM: palettes are loaded here (BP 0x64/0x65), then indexed */
 static u64 tlut_gen;            /* bumped whenever palette contents change, so cached lookups recheck */
 
-typedef struct { u32 addr, fmt, w, h, tlut, hash; GLuint tex; int efb; u32 mode0; int next; u16 src_w, src_h; } TexEntry;   /* src_*: EFB area an EFB copy came from */
+typedef struct { u32 addr, fmt, w, h, tlut, hash; GLuint tex; int efb; u32 mode0; int next; u16 src_w, src_h;
+                 u8 *glyph_src; u32 glyph_sig; } TexEntry;   /* src_*: EFB area an EFB copy came from; glyph_*: glyphs.c */
 static TexEntry texcache[4096];
 static u64 stat_tex_new, stat_tex_bytes, stat_verts, stat_brk[8];   /* RT_FPS counters */
 static int ntex;
@@ -375,7 +376,7 @@ static int tex_head[TEXH];
 static u32 tex_slot(u32 addr) { return (addr * 2654435761u) >> 19 & (TEXH - 1); }
 static TexEntry *tex_add(u32 addr) {
     if (ntex == (int)(sizeof texcache / sizeof *texcache)) {   /* full: start over */
-        for (int k = 0; k < ntex; k++) glDeleteTextures(1, &texcache[k].tex);
+        for (int k = 0; k < ntex; k++) { glDeleteTextures(1, &texcache[k].tex); free(texcache[k].glyph_src); }
         ntex = 0;
         memset(tex_head, 0, sizeof tex_head);
         g_gpu.efb_gen++;   /* drops this frame's fast-path entries, which point into the old slots */
@@ -491,6 +492,30 @@ static void decode_tex(const u8 *p, int fmt, int w, int h, u32 tlut_off, int tlu
 static GLuint tex_bound[8];   /* texture currently bound per unit (cleared when others bind) */
 static void invalidate_gl_caches(void) { memset(tex_bound, 0, sizeof tex_bound); g_gpu.state_epoch++; }
 
+/* the button font: (re)upload it redrawn with the bound inputs (glyphs.c) whenever that changes */
+static void glyph_upload(TexEntry *e) {
+    u32 sig = glyphs_signature();
+    if (e->glyph_sig == sig) return;
+    e->glyph_sig = sig;
+    int w, h;
+    u8 *img = glyphs_build(e->glyph_src, (int)e->w, (int)e->h, &w, &h);
+    if (!img) return;
+    const char *dump = ENV("RT_GLYPHDUMP");   /* the redrawn texture over gray, as a .ppm */
+    if (dump) {
+        FILE *f = fopen(dump, "wb");
+        if (f) {
+            fprintf(f, "P6\n%d %d\n255\n", w, h);
+            for (int i = 0; i < w * h; i++)
+                for (int q = 0; q < 3; q++) fputc((img[4 * i + q] * img[4 * i + 3] + 0x60 * (255 - img[4 * i + 3])) / 255, f);
+            fclose(f);
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, e->tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    free(img);
+}
+
 static void bind_texture(int map) {
     int bank = map < 4 ? 0 : 0x20, i = map & 3;
     u32 mode0 = g_gpu.bp[0x80 + bank + i], img0 = g_gpu.bp[0x88 + bank + i], img3 = g_gpu.bp[0x94 + bank + i];
@@ -508,6 +533,7 @@ static void bind_texture(int map) {
     if (fe->e && fe->img0 == img0 && fe->img3 == img3 && fe->tlut == tlutr && fe->frame == g_gpu.frames && fe->gen == g_gpu.efb_gen && fe->tgen == tlut_gen)
         e = fe->e;
     if (e) {
+        if (e->glyph_src) { glActiveTexture(GL_TEXTURE0 + map); glyph_upload(e); bound[map] = 0; }
         if (bound[map] != e->tex) { glActiveTexture(GL_TEXTURE0 + map); glBindTexture(GL_TEXTURE_2D, e->tex); bound[map] = e->tex; }
         if (e->mode0 != mode0 + 1) goto params;
         return;
@@ -517,7 +543,7 @@ static void bind_texture(int map) {
     e = tex_find_efb(addr);
     if (!e) {
         if (!bytes || (addr & 0x3FFFFFFFu) + bytes > 0x14000000u) { glBindTexture(GL_TEXTURE_2D, 0); return; }
-        u32 hsh = tex_hash(MEM + addr, bytes) ^ (fmt >= 8 && fmt <= 10 ? tex_hash(tmem_tlut + tlut_off, fmt == 8 ? 32 : 512) * 31 : 0);
+        u32 raw = tex_hash(MEM + addr, bytes), hsh = raw ^ (fmt >= 8 && fmt <= 10 ? tex_hash(tmem_tlut + tlut_off, fmt == 8 ? 32 : 512) * 31 : 0);
         for (int i = tex_head[tex_slot(addr)]; i && !e; i = texcache[i - 1].next) {
             TexEntry *t = &texcache[i - 1];
             if (!t->efb && t->addr == addr && t->w == (u32)w && t->h == (u32)h && t->fmt == (u32)fmt && t->hash == hsh) e = t;
@@ -545,9 +571,11 @@ static void bind_texture(int map) {
             glGenTextures(1, &e->tex);
             glBindTexture(GL_TEXTURE_2D, e->tex);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            if (glyphs_is_button_font(fmt, w, h, raw)) { e->glyph_src = rgba; rgba = NULL; }
             free(rgba);
         }
     }
+    if (e->glyph_src) glyph_upload(e);
     glBindTexture(GL_TEXTURE_2D, e->tex);
     bound[map] = e->tex;
     *fe = (struct Fast){img0, img3, tlutr, mode0, g_gpu.frames, g_gpu.efb_gen, tlut_gen, e};
@@ -558,6 +586,11 @@ params:
     static const GLint wrap[4] = {GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT, GL_REPEAT};
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap[mode0 & 3]);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap[(mode0 >> 2) & 3]);
+    if (e->glyph_src) {   /* drawn at 4x: smooth, mipmapped */
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        return;
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (mode0 >> 4) & 1 ? GL_LINEAR : GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ((mode0 >> 5) & 7) == 0 ? GL_NEAREST : GL_LINEAR);
 }

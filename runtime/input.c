@@ -102,13 +102,15 @@ static u8 (*SDL_JoystickGetAttached_)(void *);
 static void (*SDL_JoystickUpdate_)(void);
 static void (*SDL_GameControllerUpdate_)(void);
 static const char *(*SDL_JoystickName_)(void *);
+static int (*SDL_GameControllerGetType_)(void *);   /* optional (SDL 2.0.12+) */
 #define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
 static int sdl_syms(void) {
     return SYM(SDL_GetKeyboardState) && SYM(SDL_GetMouseState) && SYM(SDL_GetScancodeFromName) && SYM(SDL_GetScancodeName) &&
            SYM(SDL_NumJoysticks) && SYM(SDL_IsGameController) && SYM(SDL_GameControllerOpen) && SYM(SDL_GameControllerGetButton) &&
            SYM(SDL_GameControllerGetAxis) && SYM(SDL_JoystickOpen) && SYM(SDL_JoystickGetButton) && SYM(SDL_JoystickGetAxis) &&
            SYM(SDL_JoystickGetHat) && SYM(SDL_JoystickNumButtons) && SYM(SDL_JoystickNumAxes) && SYM(SDL_JoystickNumHats) &&
-           SYM(SDL_JoystickGetAttached) && SYM(SDL_JoystickUpdate) && SYM(SDL_GameControllerUpdate) && SYM(SDL_JoystickName);
+           SYM(SDL_JoystickGetAttached) && SYM(SDL_JoystickUpdate) && SYM(SDL_GameControllerUpdate) && SYM(SDL_JoystickName) &&
+           (SYM(SDL_GameControllerGetType), 1);
 }
 
 static int find(const char *const *names, int n, const char *s) {
@@ -293,6 +295,77 @@ static float binding_value(const Binding *b, const u8 *keys, u32 mouse) {
     return 0;
 }
 
+/* ---------------------------------------------------------------- the device last used (for glyphs) */
+
+static volatile int last_style = -1;
+static int pad_style(int i) {
+    if (!gcs[i]) return GS_GENERIC;
+    int t = SDL_GameControllerGetType_ ? SDL_GameControllerGetType_(gcs[i]) : 0;
+    /* SDL_GameControllerType: 1/2 Xbox 360/One, 3/4/7 PS3/4/5, 5/9/10/11 Switch Pro / Joy-Cons, 6 virtual */
+    if (t == 3 || t == 4 || t == 7) return GS_PLAYSTATION;
+    if (t == 5 || t == 9 || t == 10 || t == 11) return GS_NINTENDO;
+    if (t == 1 || t == 2) return GS_XBOX;
+    const char *n = SDL_JoystickName_(joys[i]);
+    if (n && (strstr(n, "PS") || strstr(n, "DualSense") || strstr(n, "DualShock") || strstr(n, "Sony"))) return GS_PLAYSTATION;
+    if (n && (strstr(n, "Nintendo") || strstr(n, "Switch") || strstr(n, "Joy-Con"))) return GS_NINTENDO;
+    return GS_XBOX;   /* XInput and the rest SDL knows: Xbox layout */
+}
+static void track_device(const u8 *keys, u32 mouse) {
+    for (int i = 0; i < MAXPAD; i++) {
+        if (!joys[i]) continue;
+        int active = 0;
+        if (gcs[i]) {
+            for (int b = 0; b < 15 && !active; b++) active = SDL_GameControllerGetButton_(gcs[i], b);
+            for (int a = 0; a < 6 && !active; a++) { int v = SDL_GameControllerGetAxis_(gcs[i], a); active = v > 16000 || v < -16000; }
+        } else
+            for (int b = 0; b < SDL_JoystickNumButtons_(joys[i]) && !active; b++) active = SDL_JoystickGetButton_(joys[i], b);
+        if (active) { last_style = pad_style(i); return; }
+    }
+    if (mouse & 7) { last_style = GS_KEYBOARD; return; }
+    for (int k = 4; k < 232; k++) if (keys[k]) { last_style = GS_KEYBOARD; return; }
+    if (last_style < 0)   /* nothing pressed yet: a controller if one is plugged in */
+        for (int i = 0; i < MAXPAD; i++) if (joys[i]) { last_style = pad_style(i); return; }
+}
+
+int input_glyph_style(void) {
+    const char *f = ENV("RT_GLYPHS");
+    if (f) {
+        if (!strcmp(f, "keyboard")) return GS_KEYBOARD;
+        if (!strcmp(f, "xbox")) return GS_XBOX;
+        if (!strcmp(f, "ps")) return GS_PLAYSTATION;
+        if (!strcmp(f, "nintendo")) return GS_NINTENDO;
+    }
+    return last_style < 0 ? (sdl ? GS_KEYBOARD : GS_XBOX) : last_style;
+}
+
+static int binding_name(const Binding *b, char *out, int n) {
+    switch (b->kind) {
+    case B_KEY: {
+        const char *k = SDL_GetScancodeName_ ? SDL_GetScancodeName_(b->index) : NULL;
+        return k && *k ? snprintf(out, n, "key:%s", k) : 0;
+    }
+    case B_MOUSE: return snprintf(out, n, "mouse:%s", MOUSE[b->index]);
+    case B_PAD_BUTTON: return snprintf(out, n, "pad:%s", PAD_BUTTONS[b->index]);
+    case B_PAD_AXIS: return snprintf(out, n, "pad:%s%s", PAD_AXES[b->index], b->index >= 4 ? "" : b->dir > 0 ? "+" : "-");
+    case B_JOY_BUTTON: return snprintf(out, n, "joy:b%d", b->index);
+    case B_JOY_AXIS: return snprintf(out, n, "joy:a%d%c", b->index, b->dir > 0 ? '+' : '-');
+    case B_JOY_HAT: for (int d = 0; d < 4; d++) if (b->hat == 1 << d) return snprintf(out, n, "joy:h%d%s", b->index, HATS[d]);
+    }
+    return 0;
+}
+
+int input_binding_for(Action a, int style, char *out, int n) {
+    int want_pad = style != GS_KEYBOARD;
+    for (int pass = 0; pass < 2; pass++)   /* raw DirectInput bindings only when the pad has no named one */
+        for (int k = 0; k < nbinds[a]; k++) {
+            const Binding *b = &binds[a][k];
+            int pad = b->kind >= B_PAD_BUTTON, raw = b->kind >= B_JOY_BUTTON;
+            if (pad != want_pad || (want_pad && raw != pass)) continue;
+            if (binding_name(b, out, n) > 0) return 1;
+        }
+    return 0;
+}
+
 void input_poll(void) {
     input_init();
     if (!sdl) return;
@@ -301,6 +374,7 @@ void input_poll(void) {
     SDL_JoystickUpdate_();
     const u8 *keys = SDL_GetKeyboardState_(NULL);
     u32 mouse = SDL_GetMouseState_(NULL, NULL);
+    track_device(keys, mouse);
     for (int a = 0; a < ACT_COUNT; a++) {
         float v = 0;
         for (int k = 0; k < nbinds[a]; k++) { float f = binding_value(&binds[a][k], keys, mouse); if (f > v) v = f; }

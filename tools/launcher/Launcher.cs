@@ -1,0 +1,433 @@
+// Launcher for the Mario Super Sluggers recompilation: control bindings and game options, then Play.
+// Windows Forms, C# 5 (built with the C# compiler that ships with Windows: see build-windows.ps1).
+//
+// Controls are kept in %APPDATA%\mss-recomp\controls.ini (the game reads it), options in
+// %APPDATA%\mss-recomp\launcher.ini (passed to the game as RT_* environment variables). The list of
+// actions and their defaults comes from the game itself (mss.exe --list-actions); controller inputs are
+// captured by the game too (mss.exe --capture-pad), so the launcher sees exactly the devices it sees.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+class ActionInfo {
+    public string Id, Group, Label;
+    public List<string> Defaults = new List<string>();
+    public List<string> Bindings = new List<string>();
+}
+
+static class Names {
+    static readonly Dictionary<string, string> Pad = new Dictionary<string, string> {
+        {"a", "A / Cross"}, {"b", "B / Circle"}, {"x", "X / Square"}, {"y", "Y / Triangle"},
+        {"back", "Back / Share"}, {"guide", "Guide / PS"}, {"start", "Start / Options"},
+        {"ls", "Left stick click"}, {"rs", "Right stick click"}, {"lb", "LB / L1"}, {"rb", "RB / R1"},
+        {"up", "D-pad up"}, {"down", "D-pad down"}, {"left", "D-pad left"}, {"right", "D-pad right"},
+        {"lx-", "Left stick left"}, {"lx+", "Left stick right"}, {"ly-", "Left stick up"}, {"ly+", "Left stick down"},
+        {"rx-", "Right stick left"}, {"rx+", "Right stick right"}, {"ry-", "Right stick up"}, {"ry+", "Right stick down"},
+        {"lt", "LT / L2"}, {"rt", "RT / R2"}};
+
+    // a binding as people read it
+    public static string Pretty(string b) {
+        if (b.StartsWith("pad:")) { string n; return "Controller " + (Pad.TryGetValue(b.Substring(4), out n) ? n : b.Substring(4)); }
+        if (b.StartsWith("key:")) return b.Substring(4) + " key";
+        if (b.StartsWith("mouse:")) return "Mouse " + b.Substring(6);
+        if (b.StartsWith("joy:b")) return "Controller button " + b.Substring(5);
+        if (b.StartsWith("joy:a")) return "Controller axis " + b.Substring(5);
+        if (b.StartsWith("joy:h")) return "Controller hat " + b.Substring(5);
+        return b;
+    }
+
+    // Windows Forms key -> SDL key name (what the game's bindings use); null if not bindable
+    public static string SdlKey(Keys k) {
+        if (k >= Keys.A && k <= Keys.Z) return k.ToString();
+        if (k >= Keys.D0 && k <= Keys.D9) return ((int)(k - Keys.D0)).ToString();
+        if (k >= Keys.F1 && k <= Keys.F12) return k.ToString();
+        if (k >= Keys.NumPad0 && k <= Keys.NumPad9) return "Keypad " + (int)(k - Keys.NumPad0);
+        switch (k) {
+        case Keys.Space: return "Space";
+        case Keys.Return: return "Return";
+        case Keys.Back: return "Backspace";
+        case Keys.Tab: return "Tab";
+        case Keys.Up: return "Up";
+        case Keys.Down: return "Down";
+        case Keys.Left: return "Left";
+        case Keys.Right: return "Right";
+        case Keys.ShiftKey: case Keys.LShiftKey: return "Left Shift";
+        case Keys.RShiftKey: return "Right Shift";
+        case Keys.ControlKey: case Keys.LControlKey: return "Left Ctrl";
+        case Keys.RControlKey: return "Right Ctrl";
+        case Keys.Menu: case Keys.LMenu: return "Left Alt";
+        case Keys.RMenu: return "Right Alt";
+        case Keys.Insert: return "Insert";
+        case Keys.Delete: return "Delete";
+        case Keys.Home: return "Home";
+        case Keys.End: return "End";
+        case Keys.PageUp: return "PageUp";
+        case Keys.PageDown: return "PageDown";
+        case Keys.CapsLock: return "CapsLock";
+        case Keys.OemMinus: return "-";
+        case Keys.Oemplus: return "=";
+        case Keys.OemOpenBrackets: return "[";
+        case Keys.OemCloseBrackets: return "]";
+        case Keys.OemSemicolon: return ";";
+        case Keys.OemQuotes: return "'";
+        case Keys.Oemcomma: return ",";
+        case Keys.OemPeriod: return ".";
+        case Keys.OemQuestion: return "/";
+        case Keys.OemPipe: return "\\";
+        case Keys.Oemtilde: return "`";
+        case Keys.Add: return "Keypad +";
+        case Keys.Subtract: return "Keypad -";
+        case Keys.Multiply: return "Keypad *";
+        case Keys.Divide: return "Keypad /";
+        case Keys.Decimal: return "Keypad .";
+        }
+        return null;
+    }
+}
+
+// "Press a key, mouse button or controller input": keys and mouse here, controllers via mss.exe --capture-pad
+class CaptureDialog : Form {
+    public string Result;
+    Process pad;
+
+    public CaptureDialog(string label, string game) {
+        Text = "Add binding";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        StartPosition = FormStartPosition.CenterParent;
+        MaximizeBox = MinimizeBox = false;
+        ClientSize = new Size(440, 150);
+        KeyPreview = true;
+        var l = new Label {
+            Text = "Binding \"" + label + "\"\r\n\r\nPress a key, click a mouse button here, or press a controller button / move a stick.\r\n\r\nEsc cancels.",
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 10)
+        };
+        l.MouseDown += OnMouse;
+        Controls.Add(l);
+        MouseDown += OnMouse;
+        try {
+            var psi = new ProcessStartInfo(game, "--capture-pad") {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            pad = Process.Start(psi);
+            var t = new Thread(() => {
+                string s = pad.StandardOutput.ReadLine();
+                if (!string.IsNullOrEmpty(s)) BeginInvoke(new Action(() => Done(s.Trim())));
+            }) { IsBackground = true };
+            t.Start();
+        } catch (Exception) { pad = null; }
+    }
+
+    void Done(string b) { if (Result == null) { Result = b; DialogResult = DialogResult.OK; Close(); } }
+
+    void OnMouse(object s, MouseEventArgs e) {
+        switch (e.Button) {
+        case MouseButtons.Left: Done("mouse:left"); break;
+        case MouseButtons.Right: Done("mouse:right"); break;
+        case MouseButtons.Middle: Done("mouse:middle"); break;
+        case MouseButtons.XButton1: Done("mouse:x1"); break;
+        case MouseButtons.XButton2: Done("mouse:x2"); break;
+        }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+        Keys k = keyData & Keys.KeyCode;
+        if (k == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+        string n = Names.SdlKey(k);
+        if (n != null) { Done("key:" + n); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) {
+        try { if (pad != null && !pad.HasExited) pad.Kill(); } catch (Exception) { }
+        base.OnFormClosed(e);
+    }
+}
+
+class Launcher : Form {
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    readonly string dir = AppDomain.CurrentDomain.BaseDirectory;
+    readonly string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "mss-recomp");
+    string Game { get { return Path.Combine(dir, "mss.exe"); } }
+    string ControlsFile { get { return Path.Combine(data, "controls.ini"); } }
+    string OptionsFile { get { return Path.Combine(data, "launcher.ini"); } }
+
+    readonly List<ActionInfo> actions = new List<ActionInfo>();
+    readonly Dictionary<string, string> options = new Dictionary<string, string>();
+    ListView list;
+    CheckBox fullscreen, aspect43, showLog;
+    ComboBox scale;
+
+    Launcher() {
+        Text = "Mario Super Sluggers";
+        Font = new Font("Segoe UI", 9.5f);
+        ClientSize = new Size(760, 620);
+        MinimumSize = new Size(560, 420);
+        StartPosition = FormStartPosition.CenterScreen;
+        Directory.CreateDirectory(data);
+        LoadActions();
+        LoadControls();
+        LoadOptions();
+
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        tabs.TabPages.Add(ControlsPage());
+        tabs.TabPages.Add(GamePage());
+
+        var play = new Button { Text = "Play", Font = new Font("Segoe UI", 12, FontStyle.Bold), Width = 160, Height = 44, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+        play.Click += (s, e) => Play();
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 60 };
+        play.Location = new Point(bottom.Width - play.Width - 12, 8);
+        bottom.Controls.Add(play);
+        bottom.Resize += (s, e) => play.Location = new Point(bottom.Width - play.Width - 12, 8);
+        Controls.Add(tabs);
+        Controls.Add(bottom);
+        AcceptButton = play;
+    }
+
+    // ---------------------------------------------------------------- actions and bindings
+
+    void LoadActions() {
+        string output = "";
+        try {
+            var psi = new ProcessStartInfo(Game, "--list-actions") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var p = Process.Start(psi)) { output = p.StandardOutput.ReadToEnd(); p.WaitForExit(); }
+        } catch (Exception ex) {
+            MessageBox.Show("Couldn't run mss.exe next to the launcher:\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        foreach (string line in output.Split('\n')) {
+            string[] f = line.TrimEnd('\r').Split('\t');
+            if (f.Length < 4) continue;
+            var a = new ActionInfo { Id = f[0], Group = f[1], Label = f[2] };
+            a.Defaults = SplitBindings(f[3]);
+            a.Bindings = new List<string>(a.Defaults);
+            actions.Add(a);
+        }
+    }
+
+    static List<string> SplitBindings(string s) {
+        var r = new List<string>();
+        foreach (string b in s.Split(',')) if (b.Trim().Length > 0) r.Add(b.Trim());
+        return r;
+    }
+
+    void LoadControls() {
+        if (!File.Exists(ControlsFile)) return;
+        foreach (string line in File.ReadAllLines(ControlsFile)) {
+            if (line.StartsWith("#")) continue;
+            int eq = line.IndexOf('=');
+            if (eq < 0) continue;
+            string id = line.Substring(0, eq).Trim();
+            foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) a.Bindings = SplitBindings(line.Substring(eq + 1));
+        }
+    }
+
+    void SaveControls() {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
+        sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
+        sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file for the defaults.");
+        string group = null;
+        foreach (var a in actions) {
+            if (a.Group != group) { group = a.Group; sb.AppendLine(); sb.AppendLine("# " + group); }
+            sb.AppendLine(a.Id + " = " + string.Join(", ", a.Bindings));
+        }
+        File.WriteAllText(ControlsFile, sb.ToString());
+    }
+
+    TabPage ControlsPage() {
+        var page = new TabPage("Controls");
+        list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
+        list.Columns.Add("Action", 300);
+        list.Columns.Add("Bound to", 420);
+        list.DoubleClick += (s, e) => AddBinding();
+        list.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right && list.SelectedItems.Count > 0) ActionMenu().Show(list, e.Location); };
+        list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) ClearSelected(); };
+        FillList();
+
+        var help = new Label {
+            Dock = DockStyle.Top, Height = 44, Padding = new Padding(4),
+            Text = "Double-click an action to add a key, mouse button or controller input. Right-click to remove one or reset it. " +
+                   "An input can be bound to several actions: each only works in its part of the game."
+        };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(2) };
+        var add = new Button { Text = "Add binding...", AutoSize = true };
+        add.Click += (s, e) => AddBinding();
+        var clear = new Button { Text = "Clear", AutoSize = true };
+        clear.Click += (s, e) => ClearSelected();
+        var reset = new Button { Text = "Reset all to defaults", AutoSize = true };
+        reset.Click += (s, e) => {
+            if (MessageBox.Show("Put every action back to its default bindings?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            foreach (var a in actions) a.Bindings = new List<string>(a.Defaults);
+            FillList();
+            SaveControls();
+        };
+        buttons.Controls.AddRange(new Control[] { add, clear, reset });
+        page.Controls.Add(list);
+        page.Controls.Add(help);
+        page.Controls.Add(buttons);
+        return page;
+    }
+
+    void FillList() {
+        int sel = list.SelectedIndices.Count > 0 ? list.SelectedIndices[0] : -1;
+        list.BeginUpdate();
+        list.Items.Clear();
+        list.Groups.Clear();
+        var groups = new Dictionary<string, ListViewGroup>();
+        foreach (var a in actions) {
+            ListViewGroup g;
+            if (!groups.TryGetValue(a.Group, out g)) { g = new ListViewGroup(a.Group); groups[a.Group] = g; list.Groups.Add(g); }
+            var pretty = new List<string>();
+            foreach (string b in a.Bindings) pretty.Add(Names.Pretty(b));
+            var item = new ListViewItem(new[] { a.Label, pretty.Count > 0 ? string.Join(", ", pretty) : "(not bound)" }, g) { Tag = a };
+            list.Items.Add(item);
+        }
+        list.EndUpdate();
+        if (sel >= 0 && sel < list.Items.Count) { list.Items[sel].Selected = true; list.Items[sel].EnsureVisible(); }
+    }
+
+    ActionInfo Selected { get { return list.SelectedItems.Count > 0 ? (ActionInfo)list.SelectedItems[0].Tag : null; } }
+
+    void AddBinding() {
+        var a = Selected;
+        if (a == null) return;
+        using (var d = new CaptureDialog(a.Group + ": " + a.Label, Game)) {
+            if (d.ShowDialog(this) != DialogResult.OK || d.Result == null) return;
+            if (!a.Bindings.Contains(d.Result)) a.Bindings.Add(d.Result);
+        }
+        FillList();
+        SaveControls();
+    }
+
+    void ClearSelected() {
+        var a = Selected;
+        if (a == null) return;
+        a.Bindings.Clear();
+        FillList();
+        SaveControls();
+    }
+
+    ContextMenuStrip ActionMenu() {
+        var a = Selected;
+        var m = new ContextMenuStrip();
+        m.Items.Add("Add binding...", null, (s, e) => AddBinding());
+        if (a.Bindings.Count > 0) m.Items.Add(new ToolStripSeparator());
+        foreach (string b in a.Bindings.ToArray()) {
+            string bb = b;
+            m.Items.Add("Remove " + Names.Pretty(b), null, (s, e) => { a.Bindings.Remove(bb); FillList(); SaveControls(); });
+        }
+        m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("Reset to default", null, (s, e) => { a.Bindings = new List<string>(a.Defaults); FillList(); SaveControls(); });
+        m.Items.Add("Clear", null, (s, e) => ClearSelected());
+        return m;
+    }
+
+    // ---------------------------------------------------------------- game options
+
+    void LoadOptions() {
+        if (!File.Exists(OptionsFile)) return;
+        foreach (string line in File.ReadAllLines(OptionsFile)) {
+            int eq = line.IndexOf('=');
+            if (eq > 0) options[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+        }
+    }
+    string Opt(string k, string def) { string v; return options.TryGetValue(k, out v) ? v : def; }
+
+    void SaveOptions() {
+        options["fullscreen"] = fullscreen.Checked ? "1" : "0";
+        options["aspect43"] = aspect43.Checked ? "1" : "0";
+        options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
+        options["showlog"] = showLog.Checked ? "1" : "0";
+        var sb = new StringBuilder();
+        foreach (var kv in options) sb.AppendLine(kv.Key + " = " + kv.Value);
+        File.WriteAllText(OptionsFile, sb.ToString());
+    }
+
+    TabPage GamePage() {
+        var page = new TabPage("Game");
+        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
+        fullscreen = new CheckBox { Text = "Fullscreen (the whole monitor, at its own resolution)", AutoSize = true, Checked = Opt("fullscreen", "0") == "1" };
+        aspect43 = new CheckBox { Text = "4:3 instead of widescreen", AutoSize = true, Checked = Opt("aspect43", "0") == "1" };
+        var sl = new Label { Text = "Internal resolution", AutoSize = true, Margin = new Padding(3, 12, 3, 0) };
+        scale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        scale.Items.Add("Automatic (matches the window)");
+        for (int i = 1; i <= 6; i++) scale.Items.Add(i + "x (" + (528 * i) + " lines)");
+        string sc = Opt("scale", "auto");
+        int si;
+        scale.SelectedIndex = int.TryParse(sc, out si) && si >= 1 && si <= 6 ? si : 0;
+        showLog = new CheckBox { Text = "Show the log window (for troubleshooting)", AutoSize = true, Checked = Opt("showlog", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
+        var folders = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 16, 0, 0) };
+        var saves = new Button { Text = "Open saves folder", AutoSize = true };
+        saves.Click += (s, e) => OpenFolder(Path.Combine(data, "nand"));
+        var mods = new Button { Text = "Open mods folder", AutoSize = true };
+        mods.Click += (s, e) => OpenFolder(Path.Combine(data, "mods"));
+        var log = new Button { Text = "Open last log", AutoSize = true };
+        log.Click += (s, e) => { string f = Path.Combine(data, "mss.log"); if (File.Exists(f)) Process.Start("notepad.exe", "\"" + f + "\""); };
+        folders.Controls.AddRange(new Control[] { saves, mods, log });
+        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, showLog, folders });
+        page.Controls.Add(p);
+        return page;
+    }
+
+    static void OpenFolder(string f) { Directory.CreateDirectory(f); Process.Start("explorer.exe", "\"" + f + "\""); }
+
+    // ---------------------------------------------------------------- play
+
+    void Play() {
+        if (!File.Exists(Path.Combine(dir, "disc", "sys", "main.dol"))) {
+            MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        SaveControls();
+        SaveOptions();
+        var psi = new ProcessStartInfo(Game) { UseShellExecute = false, WorkingDirectory = dir };
+        if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
+        if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
+        if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
+        if (!showLog.Checked) {
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardError = true;
+        }
+        Process game;
+        try { game = Process.Start(psi); } catch (Exception ex) { MessageBox.Show("Couldn't start the game:\r\n" + ex.Message, Text); return; }
+        if (!showLog.Checked) {
+            // the log goes to %APPDATA%\mss-recomp\mss.log
+            var w = new StreamWriter(Path.Combine(data, "mss.log"), false) { AutoFlush = true };
+            game.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
+            game.BeginErrorReadLine();
+            game.EnableRaisingEvents = true;
+            game.Exited += (s, e) => { lock (w) w.Close(); };
+        }
+        Hide();
+        game.EnableRaisingEvents = true;
+        game.Exited += (s, e) => BeginInvoke(new Action(() => { Show(); Activate(); }));
+    }
+
+    [STAThread]
+    static void Main(string[] args) {
+        try { SetProcessDPIAware(); } catch (Exception) { }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        var f = new Launcher();
+        if (args.Length == 2 && args[0] == "--screenshot") {   // for checking the layout: render each tab to a PNG
+            f.Show();
+            var tabs = (TabControl)f.Controls[0];
+            for (int i = 0; i < tabs.TabPages.Count; i++) {
+                tabs.SelectedIndex = i;
+                Application.DoEvents();
+                using (var bmp = new Bitmap(f.Width, f.Height)) {
+                    f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
+                    bmp.Save(args[1] + i + ".png");
+                }
+            }
+            return;
+        }
+        Application.Run(f);
+    }
+}

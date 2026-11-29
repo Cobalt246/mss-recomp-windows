@@ -90,6 +90,9 @@ static int a_hook(u32 addr, MssHook fn, void *user) {
 }
 
 static void a_call_original(CPU *c, u32 addr) { bypass = addr; call_indirect(c, addr); }
+/* the same hooks for the runtime itself (controls.c) */
+int rt_hook(u32 addr, MssHook fn, void *user) { return a_hook(addr, fn, user); }
+void rt_call_original(CPU *c, u32 addr) { a_call_original(c, addr); }
 static void a_call(CPU *c, u32 addr) { call_indirect(c, addr); }
 static void a_on_frame(MssFrameFn fn, void *user) {
     if (nframes < MAX_FRAME) { frames[nframes].fn = fn; frames[nframes].user = user; nframes++; }

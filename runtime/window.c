@@ -1,15 +1,6 @@
-/* Window, presentation and input through SDL2, loaded at run time (no SDL headers needed).
- * Without a display (or without libSDL2) the renderer runs headless instead.
- *
- * Controls (Wii Remote on channel 0):
- *   mouse            pointer           left / right button   A / B
- *   arrow keys       d-pad             Z / X                 1 / 2
- *   Enter            +                 Backspace             -
- *   H                HOME              Space                 swing / pitch wind-up (pull up)
- *   C                pitch: throw (swing down)
- * Gamepads: A/B = A/B, X/Y = 1/2, Start/Back/Guide = +/-/HOME, d-pad or left stick = d-pad,
- * right stick = pointer, RT/RB = swing / pull up, LT = throw
- *   Esc              quit */
+/* Window and presentation through SDL2, loaded at run time (no SDL headers needed). Without a display
+ * (or without libSDL2) the renderer runs headless instead. Input: window events and Esc (quit) here,
+ * the mouse pointer, and every bound action through input.c. */
 #include "glapi.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -31,16 +22,6 @@ static u32 (*SDL_GetMouseState_)(int *, int *);
 static void (*SDL_GetWindowSize_)(void *, int *, int *);
 static const char *(*SDL_GetError_)(void);
 static void *(*SDL_GL_GetProcAddress_)(const char *);
-/* game controllers (optional: resolved separately so a missing symbol doesn't disable the window) */
-static int (*SDL_NumJoysticks_)(void);
-static int (*SDL_IsGameController_)(int);
-static void *(*SDL_GameControllerOpen_)(int);
-static u8 (*SDL_GameControllerGetAttached_)(void *);
-static u8 (*SDL_GameControllerGetButton_)(void *, int);
-static short (*SDL_GameControllerGetAxis_)(void *, int);
-static const char *(*SDL_GameControllerName_)(void *);
-static void (*SDL_GameControllerUpdate_)(void);
-
 #define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
 
 /* SDL's global init isn't safe to run concurrently: video (GPU thread) and audio (game thread)
@@ -65,8 +46,8 @@ static int window_init_locked(int w, int h) {
         !SYM(SDL_GL_GetProcAddress))
         return 0;
     if (SDL_Init_(0x20 | 0x2000) != 0) { fprintf(stderr, "window: %s\n", SDL_GetError_()); return 0; }
-    SYM(SDL_NumJoysticks); SYM(SDL_IsGameController); SYM(SDL_GameControllerOpen); SYM(SDL_GameControllerGetAttached);
-    SYM(SDL_GameControllerGetButton); SYM(SDL_GameControllerGetAxis); SYM(SDL_GameControllerName); SYM(SDL_GameControllerUpdate);
+   
+   
     SDL_GL_SetAttribute_(17, 3);   /* SDL_GL_CONTEXT_MAJOR_VERSION */
     SDL_GL_SetAttribute_(18, 3);   /* MINOR */
     SDL_GL_SetAttribute_(21, 1);   /* PROFILE_MASK: core */
@@ -104,59 +85,10 @@ int window_hidden_context(void) {
 
 /* gamepad -> Wii Remote: A/B = A/B, X/Y = 1/2, Start/Back/Guide = +/-/HOME, d-pad or left stick =
  * d-pad, right stick moves the pointer, RT/RB = swing (and pitching pull-up), LT = throw */
-static void *pad;
-static float pad_px, pad_py;   /* pointer driven by the right stick, -1..1 */
-static int pad_ptr_active;
-static void gamepad_poll(u16 *b) {
-    if (!SDL_GameControllerGetButton_) return;
-    if (pad && !SDL_GameControllerGetAttached_(pad)) pad = NULL;
-    if (!pad) {
-        static int tick;
-        if (tick++ % 60) return;   /* look for a controller about once a second */
-        for (int i = 0; i < SDL_NumJoysticks_(); i++)
-            if (SDL_IsGameController_(i) && (pad = SDL_GameControllerOpen_(i))) {
-                fprintf(stderr, "window: controller %s\n", SDL_GameControllerName_(pad));
-                break;
-            }
-        if (!pad) return;
-    }
-    SDL_GameControllerUpdate_();
-    static const struct { int sdl; u16 wii; } map[] = {
-        {0, 0x0800}, {1, 0x0400}, {2, 0x0200}, {3, 0x0100}, {4, 0x1000}, {5, 0x8000}, {6, 0x0010},
-        {11, 0x0008}, {12, 0x0004}, {13, 0x0001}, {14, 0x0002},
-    };
-    for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
-        if (SDL_GameControllerGetButton_(pad, map[i].sdl)) *b |= map[i].wii;
-    int lx = SDL_GameControllerGetAxis_(pad, 0), ly = SDL_GameControllerGetAxis_(pad, 1);
-    if (ENV("RT_NUNCHUK")) {   /* left stick is the Nunchuk stick, LB = Z, left-stick click = C */
-        if (lx * lx + ly * ly > 3000 * 3000) { g_pad.nc_x = lx / 32767.0f; g_pad.nc_y = ly / 32767.0f; }
-        if (SDL_GameControllerGetButton_(pad, 9)) g_pad.nc_z = 1;
-        if (SDL_GameControllerGetButton_(pad, 7)) g_pad.nc_c = 1;
-    } else {
-        if (lx < -16000) *b |= 0x0001;
-        if (lx > 16000) *b |= 0x0002;
-        if (ly > 16000) *b |= 0x0004;
-        if (ly < -16000) *b |= 0x0008;
-    }
-    float rx = SDL_GameControllerGetAxis_(pad, 2) / 32767.0f, ry = SDL_GameControllerGetAxis_(pad, 3) / 32767.0f;
-    if (ENV("RT_PADLOG") && (rx != 0 || ry != 0 || SDL_GameControllerGetAxis_(pad, 4) || SDL_GameControllerGetAxis_(pad, 5)))
-        fprintf(stderr, "window: pad axes rx %.2f ry %.2f lt %d rt %d ptr %d %.2f %.2f\n", rx, ry, SDL_GameControllerGetAxis_(pad, 4), SDL_GameControllerGetAxis_(pad, 5), pad_ptr_active, pad_px, pad_py);
-    if (rx * rx + ry * ry > 0.04f) {   /* outside the dead zone: the stick drives the pointer */
-        pad_ptr_active = 1;
-        pad_px += rx * 0.035f;
-        pad_py += ry * 0.035f;
-        if (pad_px < -1) pad_px = -1; if (pad_px > 1) pad_px = 1;
-        if (pad_py < -1) pad_py = -1; if (pad_py > 1) pad_py = 1;
-    }
-    static int swing_was, throw_was;
-    int swing = SDL_GameControllerGetAxis_(pad, 5) > 16000 || SDL_GameControllerGetButton_(pad, 10);
-    int thr = SDL_GameControllerGetAxis_(pad, 4) > 16000;
-    if (swing && !swing_was && !g_pad.swing_t) wpad_start_swing();
-    if (thr && !throw_was && !g_pad.swing_t) wpad_start_gesture(1);
-    swing_was = swing;
-    throw_was = thr;
-}
+/* the SDL library for input.c (NULL without a window) */
+void *window_sdl_lib(void) { return win ? sdl : NULL; }
 
+/* window events, then every bound input (input.c); the mouse moves the pointer when it moves */
 void window_poll(void) {
     if (!win) return;
     u8 ev[64];
@@ -165,47 +97,20 @@ void window_poll(void) {
         if (type == 0x100) rt_quit(0);   /* SDL_QUIT */
     }
     const u8 *k = SDL_GetKeyboardState_(NULL);
-    int mx, my, ww, wh;
-    u32 mb = SDL_GetMouseState_(&mx, &my);
-    SDL_GetWindowSize_(win, &ww, &wh);
     if (k[41]) rt_quit(0);   /* Esc */
-    u16 b = 0;
-    if (k[80]) b |= 0x0001;   /* left */
-    if (k[79]) b |= 0x0002;   /* right */
-    if (k[81]) b |= 0x0004;   /* down */
-    if (k[82]) b |= 0x0008;   /* up */
-    if (k[40]) b |= 0x0010;   /* Enter: + */
-    if (k[27]) b |= 0x0100;   /* X: 2 */
-    if (k[29]) b |= 0x0200;   /* Z: 1 */
-    if (mb & 4) b |= 0x0400;  /* right mouse: B */
-    if (mb & 1) b |= 0x0800;  /* left mouse: A */
-    if (k[42]) b |= 0x1000;   /* Backspace: - */
-    if (k[11]) b |= 0x8000;   /* H: HOME */
-    /* Nunchuk (RT_NUNCHUK=1): WASD stick, Q = Z, E = C */
-    g_pad.nc_x = (k[7] ? 1.0f : 0) - (k[4] ? 1.0f : 0);
-    g_pad.nc_y = (k[22] ? 1.0f : 0) - (k[26] ? 1.0f : 0);
-    g_pad.nc_z = k[20];
-    g_pad.nc_c = k[8];
-    gamepad_poll(&b);
-    g_pad.buttons = b;
+    void input_poll(void);
+    input_poll();
+    int mx, my, ww, wh;
+    SDL_GetMouseState_(&mx, &my);
+    SDL_GetWindowSize_(win, &ww, &wh);
     static int lmx = -1, lmy = -1;
-    if (mx != lmx || my != lmy) { pad_ptr_active = 0; lmx = mx; lmy = my; }   /* the mouse takes the pointer back */
-    if (pad_ptr_active) {
-        g_pad.ir_x = pad_px;
-        g_pad.ir_y = pad_py;
-    } else {
-        g_pad.ir_x = ww ? 2.0f * mx / ww - 1.0f : 0;
-        g_pad.ir_y = wh ? 2.0f * my / wh - 1.0f : 0;
-        pad_px = g_pad.ir_x;
-        pad_py = g_pad.ir_y;
+    if ((mx != lmx || my != lmy) && ww && wh) {
+        g_pad.ir_x = 2.0f * mx / ww - 1.0f;
+        g_pad.ir_y = 2.0f * my / wh - 1.0f;
+        lmx = mx;
+        lmy = my;
     }
     g_pad.ir_valid = 1;
-    if (ENV("RT_PADLOG")) { static int n; if (++n % 60 == 0) fprintf(stderr, "window: mouse %d,%d buttons %x win %dx%d\n", mx, my, mb, ww, wh); }
-    static int space_was, c_was;
-    if (k[44] && !space_was && !g_pad.swing_t) wpad_start_swing();   /* Space: swing */
-    if (k[6] && !c_was && !g_pad.swing_t) wpad_start_gesture(1);     /* C: pitch throw */
-    space_was = k[44];
-    c_was = k[6];
 }
 
 void window_present(unsigned efb_tex, int sx, int sy, int sw, int sh, int efb_w, int efb_h) {

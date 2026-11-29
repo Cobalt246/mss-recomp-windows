@@ -1,0 +1,411 @@
+/* Input bindings (see input.h). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include "runtime.h"
+#include "gpu.h"
+#include "input.h"
+#include "platform.h"
+
+static const struct { const char *id, *label, *group; } ACT[ACT_COUNT] = {
+#define X(id, label, group) {#id, label, group},
+    ACTIONS(X)
+#undef X
+};
+const char *input_action_id(Action a) { return ACT[a].id; }
+
+/* default bindings (placeholders until the real defaults are settled from play-testing) */
+static const char *DEFAULTS[ACT_COUNT] = {
+    [ACT_MENU_CONFIRM] = "pad:a, key:Space, mouse:left",
+    [ACT_MENU_BACK] = "pad:b, key:Backspace, mouse:right",
+    [ACT_MENU_UP] = "pad:up, pad:ly-, key:Up",
+    [ACT_MENU_DOWN] = "pad:down, pad:ly+, key:Down",
+    [ACT_MENU_LEFT] = "pad:left, pad:lx-, key:Left",
+    [ACT_MENU_RIGHT] = "pad:right, pad:lx+, key:Right",
+    [ACT_POINTER_UP] = "pad:ry-",
+    [ACT_POINTER_DOWN] = "pad:ry+",
+    [ACT_POINTER_LEFT] = "pad:rx-",
+    [ACT_POINTER_RIGHT] = "pad:rx+",
+    [ACT_PAUSE] = "pad:start, key:Return",
+    [ACT_MINUS] = "pad:back, key:Tab",
+    [ACT_HOME] = "pad:guide, key:H",
+    [ACT_BAT_SWING] = "pad:a, key:Space",
+    [ACT_BAT_BUNT] = "pad:x, key:B",
+    [ACT_BAT_STAR] = "pad:y, key:S",
+    [ACT_BAT_LEFT] = "pad:left, pad:lx-, key:Left",
+    [ACT_BAT_RIGHT] = "pad:right, pad:lx+, key:Right",
+    [ACT_BAT_CENTER] = "pad:down, pad:ly+, key:Down",
+    [ACT_PITCH_THROW] = "pad:a, key:Space",
+    [ACT_PITCH_STAR] = "pad:y, key:S",
+    [ACT_PITCH_CURVE_LEFT] = "pad:left, pad:lx-, key:Left",
+    [ACT_PITCH_CURVE_RIGHT] = "pad:right, pad:lx+, key:Right",
+    [ACT_PITCH_CHANGEUP] = "pad:up, pad:ly-, key:Up",
+    [ACT_PITCH_LEFT] = "pad:left, pad:lx-, key:Left",
+    [ACT_PITCH_RIGHT] = "pad:right, pad:lx+, key:Right",
+    [ACT_PITCH_CENTER] = "pad:down, pad:ly+, key:Down",
+    [ACT_FIELD_UP] = "pad:ly-, pad:up, key:Up, key:W",
+    [ACT_FIELD_DOWN] = "pad:ly+, pad:down, key:Down, key:S",
+    [ACT_FIELD_LEFT] = "pad:lx-, pad:left, key:Left, key:A",
+    [ACT_FIELD_RIGHT] = "pad:lx+, pad:right, key:Right, key:D",
+    [ACT_FIELD_THROW] = "pad:a, key:Space",
+    [ACT_FIELD_DASH] = "pad:x, key:Z",
+    [ACT_FIELD_JUMP] = "pad:y, key:J",
+    [ACT_FIELD_ATTACK] = "pad:b, key:K",
+    [ACT_FIELD_SWAP] = "pad:lb, key:Q",
+    [ACT_RUN_ADVANCE] = "pad:a, key:Space",
+    [ACT_RUN_RETURN] = "pad:b, key:Backspace",
+    [ACT_RUN_DASH] = "pad:x, key:Z",
+    [ACT_RUN_UP] = "pad:ly-, pad:up, key:Up, key:W",
+    [ACT_RUN_DOWN] = "pad:ly+, pad:down, key:Down, key:S",
+    [ACT_RUN_LEFT] = "pad:lx-, pad:left, key:Left, key:A",
+    [ACT_RUN_RIGHT] = "pad:lx+, pad:right, key:Right, key:D",
+    [ACT_ITEM_AIM_UP] = "pad:ly-",
+    [ACT_ITEM_AIM_DOWN] = "pad:ly+",
+    [ACT_ITEM_AIM_LEFT] = "pad:lx-",
+    [ACT_ITEM_AIM_RIGHT] = "pad:lx+",
+    [ACT_ITEM_FIRE] = "pad:rb, key:F",
+};
+
+/* ---------------------------------------------------------------- bindings */
+
+enum { B_KEY, B_MOUSE, B_PAD_BUTTON, B_PAD_AXIS, B_JOY_BUTTON, B_JOY_AXIS, B_JOY_HAT };
+typedef struct { u8 kind, index; s8 dir; u8 hat; } Binding;   /* dir: +1 / -1 half of an axis */
+#define MAXB 8
+static Binding binds[ACT_COUNT][MAXB];
+static int nbinds[ACT_COUNT];
+
+static const char *PAD_BUTTONS[] = {"a", "b", "x", "y", "back", "guide", "start", "ls", "rs", "lb", "rb", "up", "down", "left", "right"};
+static const char *PAD_AXES[] = {"lx", "ly", "rx", "ry", "lt", "rt"};
+static const char *MOUSE[] = {"left", "middle", "right", "x1", "x2"};
+static const char *HATS[] = {"up", "right", "down", "left"};
+
+/* SDL (loaded by window.c; the capture mode loads its own) */
+static void *sdl;
+static const u8 *(*SDL_GetKeyboardState_)(int *);
+static u32 (*SDL_GetMouseState_)(int *, int *);
+static int (*SDL_GetScancodeFromName_)(const char *);
+static const char *(*SDL_GetScancodeName_)(int);
+static int (*SDL_NumJoysticks_)(void);
+static int (*SDL_IsGameController_)(int);
+static void *(*SDL_GameControllerOpen_)(int);
+static u8 (*SDL_GameControllerGetButton_)(void *, int);
+static short (*SDL_GameControllerGetAxis_)(void *, int);
+static void *(*SDL_JoystickOpen_)(int);
+static u8 (*SDL_JoystickGetButton_)(void *, int);
+static short (*SDL_JoystickGetAxis_)(void *, int);
+static u8 (*SDL_JoystickGetHat_)(void *, int);
+static int (*SDL_JoystickNumButtons_)(void *);
+static int (*SDL_JoystickNumAxes_)(void *);
+static int (*SDL_JoystickNumHats_)(void *);
+static u8 (*SDL_JoystickGetAttached_)(void *);
+static void (*SDL_JoystickUpdate_)(void);
+static void (*SDL_GameControllerUpdate_)(void);
+static const char *(*SDL_JoystickName_)(void *);
+#define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
+static int sdl_syms(void) {
+    return SYM(SDL_GetKeyboardState) && SYM(SDL_GetMouseState) && SYM(SDL_GetScancodeFromName) && SYM(SDL_GetScancodeName) &&
+           SYM(SDL_NumJoysticks) && SYM(SDL_IsGameController) && SYM(SDL_GameControllerOpen) && SYM(SDL_GameControllerGetButton) &&
+           SYM(SDL_GameControllerGetAxis) && SYM(SDL_JoystickOpen) && SYM(SDL_JoystickGetButton) && SYM(SDL_JoystickGetAxis) &&
+           SYM(SDL_JoystickGetHat) && SYM(SDL_JoystickNumButtons) && SYM(SDL_JoystickNumAxes) && SYM(SDL_JoystickNumHats) &&
+           SYM(SDL_JoystickGetAttached) && SYM(SDL_JoystickUpdate) && SYM(SDL_GameControllerUpdate) && SYM(SDL_JoystickName);
+}
+
+static int find(const char *const *names, int n, const char *s) {
+    for (int i = 0; i < n; i++) if (!strcmp(names[i], s)) return i;
+    return -1;
+}
+
+/* "pad:a", "pad:lx-", "key:Space", "mouse:left", "joy:b3", "joy:a1+", "joy:h0up" */
+static int parse(const char *s, Binding *b) {
+    memset(b, 0, sizeof *b);
+    if (!strncmp(s, "key:", 4)) {
+        if (!SDL_GetScancodeFromName_) return 0;
+        int sc = SDL_GetScancodeFromName_(s + 4);
+        if (sc <= 0) return 0;
+        b->kind = B_KEY; b->index = (u8)sc;
+        return 1;
+    }
+    if (!strncmp(s, "mouse:", 6)) {
+        int i = find(MOUSE, 5, s + 6);
+        if (i < 0) return 0;
+        b->kind = B_MOUSE; b->index = (u8)i;
+        return 1;
+    }
+    if (!strncmp(s, "pad:", 4)) {
+        char name[16];
+        snprintf(name, sizeof name, "%s", s + 4);
+        size_t l = strlen(name);
+        int i = find(PAD_BUTTONS, 15, name);
+        if (i >= 0) { b->kind = B_PAD_BUTTON; b->index = (u8)i; return 1; }
+        if (l && (name[l - 1] == '+' || name[l - 1] == '-')) { b->dir = name[l - 1] == '+' ? 1 : -1; name[l - 1] = 0; }
+        i = find(PAD_AXES, 6, name);
+        if (i < 0) return 0;
+        if (i >= 4) b->dir = 1;   /* triggers only go one way */
+        if (!b->dir) return 0;
+        b->kind = B_PAD_AXIS; b->index = (u8)i;
+        return 1;
+    }
+    if (!strncmp(s, "joy:", 4)) {
+        const char *p = s + 4;
+        if (*p == 'b') { b->kind = B_JOY_BUTTON; b->index = (u8)atoi(p + 1); return 1; }
+        if (*p == 'a') {
+            b->kind = B_JOY_AXIS; b->index = (u8)atoi(p + 1);
+            b->dir = strchr(p, '-') ? -1 : 1;
+            return 1;
+        }
+        if (*p == 'h') {
+            char *e;
+            b->kind = B_JOY_HAT; b->index = (u8)strtol(p + 1, &e, 10);
+            int d = find(HATS, 4, e);
+            if (d < 0) return 0;
+            b->hat = (u8)(1 << d);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void set_bindings(Action a, const char *list) {
+    nbinds[a] = 0;
+    char buf[512];
+    snprintf(buf, sizeof buf, "%s", list);
+    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) {
+        while (isspace((unsigned char)*t)) t++;
+        char *e = t + strlen(t);
+        while (e > t && isspace((unsigned char)e[-1])) *--e = 0;
+        if (!*t) continue;
+        Binding b;
+        if (!strncmp(t, "key:", 4) && !sdl) continue;   /* key names need SDL (no window: scripted input only) */
+        if (nbinds[a] < MAXB && parse(t, &b)) binds[a][nbinds[a]++] = b;
+        else fprintf(stderr, "input: %s: can't use binding '%s'\n", ACT[a].id, t);
+    }
+}
+
+static void config_path(char *out, size_t n) { snprintf(out, n, "%s/controls.ini", plat_data_dir()); }
+
+static void write_defaults(const char *path) {
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "# Mario Super Sluggers controls: action = bindings, separated by commas.\n"
+               "# key:<name> (SDL key names: A, Space, Return, Left Shift, Up ...), mouse:left/right/middle/x1/x2,\n"
+               "# pad:<a b x y back guide start ls rs lb rb up down left right lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>\n"
+               "#   (Xbox / XInput and other known controllers; a = bottom face button),\n"
+               "# joy:b<n> joy:a<n>+ joy:a<n>- joy:h<n>up/down/left/right (any DirectInput device, raw).\n"
+               "# The launcher edits this file; delete it to get the defaults back.\n");
+    const char *group = "";
+    for (int a = 0; a < ACT_COUNT; a++) {
+        if (strcmp(group, ACT[a].group)) { group = ACT[a].group; fprintf(f, "\n# %s\n", group); }
+        char id[64];
+        int k = 0;
+        for (const char *p = ACT[a].id; *p && k < 63; p++) id[k++] = (char)tolower((unsigned char)*p);
+        id[k] = 0;
+        fprintf(f, "%s = %s\n", id, DEFAULTS[a] ? DEFAULTS[a] : "");
+    }
+    fclose(f);
+}
+
+static int inited, with_sdl;
+/* (re)load the bindings: first at startup, again once the window (and SDL) exists */
+void input_init(void) {
+    void *window_sdl_lib(void);
+    void *lib = window_sdl_lib();
+    if (inited && (with_sdl || !lib)) return;
+    sdl = lib;
+    if (sdl && !sdl_syms()) sdl = NULL;
+    inited = 1;
+    with_sdl = sdl != NULL;
+    char path[600];
+    config_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        mkdir(plat_data_dir(), 0755);
+        write_defaults(path);
+        f = fopen(path, "r");
+    }
+    for (int a = 0; a < ACT_COUNT; a++) set_bindings((Action)a, DEFAULTS[a] ? DEFAULTS[a] : "");
+    char line[600];
+    while (f && fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (line[0] == '#' || !eq) continue;
+        *eq = 0;
+        char *k = line, *e = eq;
+        while (isspace((unsigned char)*k)) k++;
+        while (e > k && isspace((unsigned char)e[-1])) *--e = 0;
+        for (int a = 0; a < ACT_COUNT; a++)
+            if (!strcasecmp(k, ACT[a].id)) { eq[strcspn(eq + 1, "\r\n") + 1] = 0; set_bindings((Action)a, eq + 1); }
+    }
+    if (f) fclose(f);
+    if (sdl) fprintf(stderr, "input: bindings from %s\n", path);
+}
+
+/* ---------------------------------------------------------------- devices */
+
+#define MAXPAD 8
+static void *joys[MAXPAD], *gcs[MAXPAD];
+static float value[ACT_COUNT];   /* written on the window thread, read on the game thread */
+
+static float axis01(short v, int dir) {
+    float f = v / 32767.0f * dir;
+    const float dead = 0.25f;
+    return f <= dead ? 0 : f >= 1 ? 1 : (f - dead) / (1 - dead);
+}
+
+static void open_devices(void) {
+    static int tick;
+    if (tick++ % 60) return;   /* hot-plug: look about once a second */
+    for (int i = 0; i < MAXPAD; i++)
+        if (joys[i] && !SDL_JoystickGetAttached_(joys[i])) joys[i] = gcs[i] = NULL;
+    int n = SDL_NumJoysticks_();
+    for (int i = 0; i < n && i < MAXPAD; i++) {
+        if (joys[i]) continue;
+        if (SDL_IsGameController_(i)) gcs[i] = SDL_GameControllerOpen_(i);
+        joys[i] = SDL_JoystickOpen_(i);
+        if (joys[i]) fprintf(stderr, "input: controller %s%s\n", SDL_JoystickName_(joys[i]), gcs[i] ? "" : " (raw / DirectInput)");
+    }
+}
+
+static float binding_value(const Binding *b, const u8 *keys, u32 mouse) {
+    float v = 0;
+    switch (b->kind) {
+    case B_KEY: return keys && keys[b->index] ? 1 : 0;
+    case B_MOUSE: return (mouse >> b->index) & 1 ? 1 : 0;   /* SDL: left 1, middle 2, right 4, x1 8, x2 16 */
+    case B_PAD_BUTTON:
+        for (int i = 0; i < MAXPAD; i++) if (gcs[i] && SDL_GameControllerGetButton_(gcs[i], b->index)) return 1;
+        return 0;
+    case B_PAD_AXIS:
+        for (int i = 0; i < MAXPAD; i++)
+            if (gcs[i]) { float f = axis01(SDL_GameControllerGetAxis_(gcs[i], b->index), b->dir); if (f > v) v = f; }
+        return v;
+    case B_JOY_BUTTON:
+        for (int i = 0; i < MAXPAD; i++)
+            if (joys[i] && !gcs[i] && b->index < SDL_JoystickNumButtons_(joys[i]) && SDL_JoystickGetButton_(joys[i], b->index)) return 1;
+        return 0;
+    case B_JOY_AXIS:
+        for (int i = 0; i < MAXPAD; i++)
+            if (joys[i] && !gcs[i] && b->index < SDL_JoystickNumAxes_(joys[i])) { float f = axis01(SDL_JoystickGetAxis_(joys[i], b->index), b->dir); if (f > v) v = f; }
+        return v;
+    case B_JOY_HAT:
+        for (int i = 0; i < MAXPAD; i++)
+            if (joys[i] && !gcs[i] && b->index < SDL_JoystickNumHats_(joys[i]) && (SDL_JoystickGetHat_(joys[i], b->index) & b->hat)) return 1;
+        return 0;
+    }
+    return 0;
+}
+
+void input_poll(void) {
+    input_init();
+    if (!sdl) return;
+    open_devices();
+    SDL_GameControllerUpdate_();
+    SDL_JoystickUpdate_();
+    const u8 *keys = SDL_GetKeyboardState_(NULL);
+    u32 mouse = SDL_GetMouseState_(NULL, NULL);
+    for (int a = 0; a < ACT_COUNT; a++) {
+        float v = 0;
+        for (int k = 0; k < nbinds[a]; k++) { float f = binding_value(&binds[a][k], keys, mouse); if (f > v) v = f; }
+        value[a] = v;
+    }
+}
+
+/* RT_ACTIONS="from-to:id,id;...": scripted actions by presented frame, for tests without a window */
+static float scripted(Action a) {
+    const char *s = ENV("RT_ACTIONS");
+    if (!s) return 0;
+    u64 now = g_gpu.frames;
+    while (*s) {
+        unsigned long lo = strtoul(s, (char **)&s, 10), hi = lo;
+        if (*s == '-') hi = strtoul(s + 1, (char **)&s, 10);
+        if (*s == ':') s++;
+        size_t len = strcspn(s, ";");
+        if (now >= lo && now <= hi) {
+            const char *id = ACT[a].id;
+            size_t il = strlen(id);
+            for (const char *p = s; p < s + len; ) {
+                size_t tl = strcspn(p, ",;");
+                if (tl > s + len - p) tl = (size_t)(s + len - p);
+                if (tl == il && !strncasecmp(p, id, il)) return 1;
+                p += tl + (p[tl] == ',');
+                if (!tl) break;
+            }
+        }
+        s += len;
+        if (*s == ';') s++;
+    }
+    return 0;
+}
+
+float input_value(Action a) {
+    float v = value[a], s = scripted(a);
+    return s > v ? s : v;
+}
+int input_pressed(Action a) { return input_value(a) > 0.5f; }
+
+/* ---------------------------------------------------------------- for the launcher */
+
+/* `mss --list-actions`: id, group, label and default bindings, tab-separated, one action per line */
+int input_list_main(void) {
+    for (int a = 0; a < ACT_COUNT; a++) {
+        char id[64];
+        int k = 0;
+        for (const char *p = ACT[a].id; *p && k < 63; p++) id[k++] = (char)tolower((unsigned char)*p);
+        id[k] = 0;
+        printf("%s\t%s\t%s\t%s\n", id, ACT[a].group, ACT[a].label, DEFAULTS[a] ? DEFAULTS[a] : "");
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------- capture (for the launcher) */
+
+/* the first controller input that changes from its resting state, printed as a binding; 1 on timeout */
+int input_capture_main(void) {
+    sdl = plat_dlopen(PLAT_SDL2_LIB);
+    if (!sdl || !sdl_syms()) { fprintf(stderr, "capture: SDL2 not found\n"); return 2; }
+    int (*SDL_Init_)(u32) = (int (*)(u32))plat_dlsym(sdl, "SDL_Init");
+    int (*SDL_SetHint_)(const char *, const char *) = (int (*)(const char *, const char *))plat_dlsym(sdl, "SDL_SetHint");
+    void (*SDL_Delay_)(u32) = (void (*)(u32))plat_dlsym(sdl, "SDL_Delay");
+    if (!SDL_Init_ || !SDL_SetHint_ || !SDL_Delay_) return 2;
+    SDL_SetHint_("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+    if (SDL_Init_(0x200 | 0x2000) != 0) return 2;   /* JOYSTICK | GAMECONTROLLER */
+    short rest_axis[MAXPAD][16] = {{0}};
+    int opened = 0;
+    for (int t = 0; t < 30 * 100; t++) {   /* 30 s */
+        SDL_GameControllerUpdate_();
+        SDL_JoystickUpdate_();
+        int n = SDL_NumJoysticks_();
+        for (int i = 0; i < n && i < MAXPAD; i++)
+            if (!joys[i]) {
+                if (SDL_IsGameController_(i)) gcs[i] = SDL_GameControllerOpen_(i);
+                joys[i] = SDL_JoystickOpen_(i);
+                if (joys[i]) for (int a = 0; a < SDL_JoystickNumAxes_(joys[i]) && a < 16; a++) rest_axis[i][a] = SDL_JoystickGetAxis_(joys[i], a);
+                opened = 1;
+                t = t < 20 ? t : 0;   /* let a new device settle */
+            }
+        if (t < 20) { SDL_Delay_(10); continue; }
+        for (int i = 0; i < MAXPAD; i++) {
+            if (gcs[i]) {
+                for (int b = 0; b < 15; b++)
+                    if (SDL_GameControllerGetButton_(gcs[i], b)) { printf("pad:%s\n", PAD_BUTTONS[b]); return 0; }
+                for (int a = 0; a < 6; a++) {
+                    short v = SDL_GameControllerGetAxis_(gcs[i], a);
+                    if (v > 20000) { printf("pad:%s%s\n", PAD_AXES[a], a < 4 ? "+" : ""); return 0; }
+                    if (v < -20000 && a < 4) { printf("pad:%s-\n", PAD_AXES[a]); return 0; }
+                }
+            } else if (joys[i]) {
+                for (int b = 0; b < SDL_JoystickNumButtons_(joys[i]); b++)
+                    if (SDL_JoystickGetButton_(joys[i], b)) { printf("joy:b%d\n", b); return 0; }
+                for (int h = 0; h < SDL_JoystickNumHats_(joys[i]); h++) {
+                    u8 v = SDL_JoystickGetHat_(joys[i], h);
+                    for (int d = 0; d < 4; d++) if (v & (1 << d)) { printf("joy:h%d%s\n", h, HATS[d]); return 0; }
+                }
+                for (int a = 0; a < SDL_JoystickNumAxes_(joys[i]) && a < 16; a++) {
+                    int d = SDL_JoystickGetAxis_(joys[i], a) - rest_axis[i][a];
+                    if (d > 20000 || d < -20000) { printf("joy:a%d%c\n", a, d > 0 ? '+' : '-'); return 0; }
+                }
+            }
+        }
+        SDL_Delay_(10);
+    }
+    (void)opened;
+    return 1;
+}

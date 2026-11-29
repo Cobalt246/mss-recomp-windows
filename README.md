@@ -30,45 +30,53 @@ Requirements: Windows 10 (version 1803) or newer, 64-bit, a graphics driver with
    - It checks that your disc is the USA version, then extracts it and builds the game. This takes a
      few minutes.
    - It says **Done!** when it has finished.
-3. **Play:** double-click **`build\mss.exe`**. For quick access, right-click it → **Show more options** →
-   **Send to** → **Desktop (create shortcut)**.
+3. **Play:** double-click **`build\Launcher.exe`**, set up your controls and options, and press **Play**.
+   For quick access, right-click it → **Show more options** → **Send to** → **Desktop (create shortcut)**.
 
-The `build` folder holds everything the game needs (`mss.exe`, the SDL DLLs and the game files in
-`build\disc`), so you can also move or copy it anywhere on its own.
+The `build` folder holds everything the game needs (`mss.exe`, `Launcher.exe`, the SDL DLLs and the game
+files in `build\disc`), so you can also move or copy it anywhere on its own.
 
 **Updating:** download the new ZIP, extract it, and drag your disc image onto `build-windows.bat` in the
-new folder. Your saves are kept separately (in `%APPDATA%\mss-recomp`), so they carry over.
+new folder. Your saves and controls are kept separately (in `%APPDATA%\mss-recomp`), so they carry over.
 
 ## Controls
 
-| Wii Remote | Keyboard / mouse | Gamepad (Xbox, PlayStation, Switch Pro, ...) |
-|---|---|---|
-| Pointer | mouse | right stick |
-| A / B | left / right click | A / B |
-| 1 / 2 | Z / X | X / Y |
-| D-pad | arrow keys | d-pad or left stick |
-| + / − / HOME | Enter / Backspace / H | Start / Back / Guide |
-| Swing (batting), pull up (pitching wind-up) | Space | RT or RB |
-| Throw (pitching) | C | LT |
-| Quit | Esc | |
+Every action in the game has its own binding, and any key, mouse button or controller input can be
+bound to it: Xbox (XInput) and PlayStation / Switch pads by name, any other (DirectInput) controller by
+its raw buttons, sticks, triggers and hats. Several actions can share an input; each one only works in
+its part of the game (Swing only while batting, Confirm only in menus, ...).
 
-Gamepads can be plugged in at any time; moving the mouse takes the pointer back from the stick.
-With `RT_NUNCHUK=1` a Nunchuk is attached (the game's Remote + Nunchuk style): WASD / left stick =
-stick, Q / LB = Z, E / left-stick click = C.
+Set them up in the launcher's **Controls** tab: double-click an action and press the key, mouse button
+or controller input; right-click to remove one or reset it. They're saved in
+`%APPDATA%\mss-recomp\controls.ini`, which can also be edited by hand (delete it to get the defaults back).
 
-Real Wii Remotes aren't supported on Windows yet (the original project reads them through a Linux
-driver).
+| Part of the game | Actions |
+|---|---|
+| Menus | Confirm, Back, Up / Down / Left / Right, Pointer up / down / left / right (the mouse always moves the pointer too) |
+| General | Pause (+), Minus (−), HOME menu |
+| Batting | Swing (tap: slap; hold: wind up, release: swing), Bunt (hold), Star swing, Move left / right, Move to center |
+| Pitching | Pitch (tap: throw; hold: wind up / charge, release: throw), Star pitch, Curve left / right, Changeup, Move left / right / to center |
+| Fielding | Move up / down / left / right (also picks the base to throw to), Throw, Dash (mash), Jump, Attack, Swap fielder |
+| Baserunning | Advance all, Return all, Dash (mash), Choose 1st / 2nd / 3rd / home |
+| Items | Aim up / down / left / right, Fire |
+| Wii buttons | Wii Remote A, B, 1, 2, Nunchuk C, Z, Shake: for close plays ("press the button shown") and anything else |
+
+The defaults are a starting point (controller: Cross / A = confirm, swing, pitch, throw, advance; Circle /
+B = back, return runners; Square / X = dash, bunt; Triangle / Y = star swing / pitch, jump; left stick =
+move; right stick = pointer; keyboard: Space, arrows, WASD, Z, ...). The pointer follows the mouse
+exactly (the Wii's pointer smoothing is off). Esc quits.
+
+How it works: the game itself only understands a Wii Remote, in three styles. The runtime plays it
+with the Nunchuk style everywhere (so fielders and runners are yours and Toy Field works) and switches
+to the sideways style for batting and pitching (tap / hold swings and pitches), feeding the game only
+the inputs of the style in use; the in-game Controls screen has no effect. `RT_CONTROLS=wii` turns
+this off and gives the game's own styles, as on a Wii. Real Wii Remotes aren't supported on Windows.
 
 ## Settings
 
-Options are set with a small launcher file. In the `build` folder, create a text file (right-click →
-**New** → **Text Document**), name it for example `play-fullscreen.bat` (with "File name extensions"
-shown in File Explorer's **View** menu, so it doesn't end up as `.bat.txt`), and put this in it:
-
-    set RT_FULLSCREEN=1
-    start "" "%~dp0mss.exe"
-
-Double-click it to play with those settings. Add one `set` line per option:
+The launcher's **Game** tab: fullscreen, 4:3, internal resolution, and a log window for troubleshooting
+(otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
+folders. Without the launcher, `mss.exe` reads the same options as environment variables:
 
 | Option | Effect |
 |---|---|
@@ -76,8 +84,8 @@ Double-click it to play with those settings. Add one `set` line per option:
 | `RT_43=1` | 4:3 instead of the default 16:9 widescreen |
 | `RT_SCALE=N` | internal resolution N × the console's 528 lines (default: follows the window height) |
 | `RT_ASPECT_OFF=1` | stretch the picture instead of adapting the view to the window shape |
-| `RT_NUNCHUK=1` | attach a Nunchuk (see Controls) |
 | `RT_MODS=a.dll;b.dll` | load mods |
+| `RT_CONTROLS=wii` | the game's own Wii Remote control styles instead of the bindings |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
 
 Any window shape works and the window can be resized live: the picture fills it with nothing stretched
@@ -131,13 +139,16 @@ run `build-windows.bat` again.
 
 ## Source layout
 
-- `build-windows.bat`, `tools/build-windows.ps1` – installs the toolchain and runs the build
+- `build-windows.bat`, `tools/build-windows.ps1` – installs the toolchain and runs the build (game + launcher)
 - `tools/setup.py` – disc image → extracted disc, symbols and generated C
 - `tools/ppcrecomp.py` – Gekko → C translator (all 21k functions, jump tables, paired singles)
 - `runtime/runtime.c` – guest memory map, DOL loader, low-memory boot state, CPU services
 - `runtime/threads.c` – guest threads as host coroutines (fibers on Windows); interrupts at safe points
 - `runtime/disc.c`, `hle.c`, `ios.c` – disc access through the FST; SDK replacements; NAND saves
-- `runtime/wpad.c`, `window.c` – Wii Remote from host input; window, input and presentation (SDL2)
+- `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
+  translation into the game's Wii Remote / Nunchuk styles, part by part of a match
+- `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)
+- `tools/launcher/Launcher.cs` – the launcher (controls and options, Windows Forms)
 - `runtime/gpu.c`, `gfx.c` – GX command stream decoding and the OpenGL renderer
 - `runtime/audio.c` – the DSP's AX audio, mixed in software
 - `runtime/platform.c`, `glapi.c` – the Windows-specific pieces (files, libraries, GL loading)
@@ -145,6 +156,9 @@ run `build-windows.bat` again.
 ## Debugging
 
 `RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_PADLOG`, `RT_FPS`, `RT_DUMP_AFTER=<s>` (thread dump),
-`RT_DETERMINISTIC` (virtual time, reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted input,
-see `runtime/wpad.c`). The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from
+`RT_DETERMINISTIC` (virtual time, reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted Wii Remote
+input, see `runtime/wpad.c`; `RT_INPUT_FRAMES=1` times it by frame), `RT_ACTIONS="from-to:bat_swing,...;..."`
+(scripted actions, by frame), `RT_CTLLOG` (which part of the game the controls think is active),
+`RT_SNAP=f1,f2@dir` (memory snapshots for diffing), `RT_STYLE=0/1` (with `RT_CONTROLS=wii`: force the
+upright / sideways style). The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from
 an **MSYS2 UCRT64** terminal (Start menu), which `build-windows.bat` installed.

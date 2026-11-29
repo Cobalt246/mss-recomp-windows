@@ -22,6 +22,9 @@ MOD_LIBS = -static -lopengl32 -lpthread
 # SDL is loaded at run time: MSYS2's SDL2.dll (sdl2-compat) with the SDL3 it forwards to
 DLL_DIR = $(dir $(shell which gcc 2>/dev/null))
 RUNTIME_DLLS = $(addprefix build/,$(notdir $(wildcard $(addprefix $(DLL_DIR),SDL2.dll SDL3.dll libiconv-2.dll))))
+# the launcher (controls and options): Windows Forms, built with the C# compiler that comes with Windows
+CSC = $(firstword $(wildcard /c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /c/Windows/Microsoft.NET/Framework/v4.0.30319/csc.exe))
+LAUNCHER = $(if $(CSC),build/Launcher.exe)
 else
 EXE =
 SO = so
@@ -36,7 +39,7 @@ GEN_OBJ = $(GEN_SRC:build/gen/%.c=build/obj/%.o)
 RT_SRC = $(wildcard runtime/*.c)
 RT_OBJ = $(RT_SRC:runtime/%.c=build/obj/rt_%.o)
 
-all: build/mss$(EXE) $(RUNTIME_DLLS)
+all: build/mss$(EXE) $(RUNTIME_DLLS) $(LAUNCHER)
 
 # one step from a disc image (setup.py skips whatever is already done), then the build itself in a
 # fresh make so it sees the generated sources
@@ -50,6 +53,9 @@ game:
 
 build/mss$(EXE): $(GEN_OBJ) $(RT_OBJ) build/obj/functab.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+build/Launcher.exe: tools/launcher/Launcher.cs | build/obj
+	"$(CSC)" -nologo -target:winexe '-out:build\Launcher.exe' -r:System.Windows.Forms.dll -r:System.Drawing.dll 'tools\launcher\Launcher.cs'
 
 # Windows: the SDL DLLs next to the .exe, so build/ runs outside the MSYS2 shell too
 build/%.dll: $(DLL_DIR)%.dll

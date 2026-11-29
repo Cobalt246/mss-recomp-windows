@@ -14,7 +14,7 @@ HostPad g_pad = {.acc_z = 1.0f, .rest_z = 1.0f, .ir_valid = 1};
 
 static u32 connect_cb[4], ext_cb[4], sampling_cb[4], fmt[4];
 static int announced, ext_announced;
-static int nunchuk(void) { return ENV("RT_NUNCHUK") != NULL || g_wm.nunchuk; }
+static int nunchuk(void) { return ENV("RT_NUNCHUK") != NULL || g_wm.nunchuk || controls_nunchuk(); }
 #define WPAD_DEV_FREESTYLE 1
 
 /* scripted input for testing without a window: RT_INPUT="from-to:KEYS;..." in retrace ticks
@@ -120,6 +120,14 @@ void wpad_tick(CPU *c) {
     mod_frame();
     watch_tick(ticks);
     scripted_input();
+    controls_tick();
+    if (g_ctl.ptr_dx || g_ctl.ptr_dy) {   /* pointer / item aim actions move the pointer */
+        g_pad.ir_x += g_ctl.ptr_dx * 0.035f;
+        g_pad.ir_y += g_ctl.ptr_dy * 0.035f;
+        g_pad.ir_x = g_pad.ir_x < -1 ? -1 : g_pad.ir_x > 1 ? 1 : g_pad.ir_x;
+        g_pad.ir_y = g_pad.ir_y < -1 ? -1 : g_pad.ir_y > 1 ? 1 : g_pad.ir_y;
+        g_pad.ir_valid = 1;
+    }
     if (ENV("RT_STYLE"))   /* debug: force every player's control style (0 upright, 1 sideways) in the Controls table */
         for (int p = 0; p < 4; p++) mw8(0x8063B7F0u + 3 * p, (u8)atoi(ENV("RT_STYLE")));
     g_pad.acc_x = 0; g_pad.acc_y = g_pad.rest_y; g_pad.acc_z = g_pad.rest_z;
@@ -211,7 +219,7 @@ HLE(WPADRead) {
     u32 st = c->r[4];
     memset(MEM + st, 0, 0x2A);
     if (ch != 0) { mw8(st + 0x29, (u8)-1); return; }
-    mw16(st + 0x0, g_pad.buttons | g_wm.buttons);
+    mw16(st + 0x0, g_pad.buttons | g_wm.buttons | g_ctl.buttons);
     mw16(st + 0x2, (u16)(s16)(g_pad.acc_x * 100));
     mw16(st + 0x4, (u16)(s16)(g_pad.acc_y * 100));
     mw16(st + 0x6, (u16)(s16)(g_pad.acc_z * 100));
@@ -238,14 +246,17 @@ HLE(WPADRead) {
         fprintf(stderr, "pad t%llu hold %04X acc %.2f %.2f %.2f pos %.3f %.3f dpd_valid %d dev %d stick %.2f %.2f\n", (unsigned long long)ticks,
                 mr32(k), f[0], f[1], f[2], f[5], f[6], (s8)mr8(k + 0x5E), mr8(k + 0x5C), sx, sy);
     }
-    u16 btn = g_pad.buttons | g_wm.buttons;
+    u16 btn = g_pad.buttons | g_wm.buttons | g_ctl.buttons;
     if (nunchuk()) {
-        if (g_pad.nc_z) btn |= 0x2000;   /* WPAD_BUTTON_Z */
-        if (g_pad.nc_c) btn |= 0x4000;   /* WPAD_BUTTON_C */
+        if (g_pad.nc_z || g_ctl.nc_z) btn |= 0x2000;   /* WPAD_BUTTON_Z */
+        if (g_pad.nc_c || g_ctl.nc_c) btn |= 0x4000;   /* WPAD_BUTTON_C */
+        float nx = g_pad.nc_x + g_ctl.nc_x, ny = g_pad.nc_y + g_ctl.nc_y;
+        nx = nx < -1 ? -1 : nx > 1 ? 1 : nx;
+        ny = ny < -1 ? -1 : ny > 1 ? 1 : ny;
         mw16(st + 0x0, btn);
         mw16(st + 0x2A, 0); mw16(st + 0x2C, 0); mw16(st + 0x2E, 100);   /* Nunchuk at rest, 1 g */
-        mw8(st + 0x30, (u8)(s8)(g_pad.nc_x * 100));
-        mw8(st + 0x31, (u8)(s8)(-g_pad.nc_y * 100));   /* stick up is +y */
+        mw8(st + 0x30, (u8)(s8)(nx * 100));
+        mw8(st + 0x31, (u8)(s8)(-ny * 100));   /* stick up is +y */
         mw8(st + 0x28, WPAD_DEV_FREESTYLE);
     } else
         mw8(st + 0x28, 0);   /* dev: core */

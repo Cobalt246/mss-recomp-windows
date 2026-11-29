@@ -71,7 +71,8 @@ $env:MSS_REPO = $repo
 & $bash -l ((Join-Path $PSScriptRoot 'build-windows.sh') -replace '\\', '/')
 if ($LASTEXITCODE -ne 0) { Fail 'The build failed (see above).' }
 
-$exe = Join-Path $repo 'build\mss.exe'
-Write-Host "`nDone! The game is $exe" -ForegroundColor Green
-Write-Host 'Double-click it to play. The build folder is self-contained, so you can move it anywhere.'
+$exe = Join-Path $repo 'build\Launcher.exe'
+Write-Host "`nDone! Start the game with $exe" -ForegroundColor Green
+Write-Host 'Double-click it to set up your controls and options, then press Play.'
+Write-Host 'The build folder is self-contained, so you can move it anywhere.'
 Pause-End

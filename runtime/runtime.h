@@ -38,6 +38,18 @@ typedef struct {
     int gesture;            /* 0 swing, 1 / 2 overhand throw (either sign) */
     float rest_y, rest_z;   /* resting gravity (flat: 0,1; pointing up: 1,0) */
 } HostPad;
+/* controls.c: what the bound actions make the game read this tick */
+typedef struct {
+    u16 buttons;            /* Wii Remote buttons */
+    float nc_x, nc_y;       /* Nunchuk stick, -1..1 (+y down) */
+    int nc_c, nc_z;
+    float ptr_dx, ptr_dy;   /* pointer movement, -1..1 per tick (scaled by the caller) */
+} ControlsOut;
+extern ControlsOut g_ctl;
+int controls_own(void);             /* our control scheme (default) or the game's own (RT_CONTROLS=wii) */
+int controls_nunchuk(void);         /* a Nunchuk is attached */
+void controls_init(void);
+void controls_tick(void);           /* turn this tick's bound actions into g_ctl */
 void rt_quit(int code);              /* flush recordings, exit immediately */
 extern volatile sig_atomic_t g_quit_req;
 /* a real Wii Remote through Linux hid-wiimote (wiimote.c) */

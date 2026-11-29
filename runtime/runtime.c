@@ -3,6 +3,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -591,6 +592,9 @@ static void on_segv(int sig, siginfo_t *si, void *uc) {
 #endif
 
 int main(int argc, char **argv) {
+    /* for the launcher: print the next controller input as a binding / the bindable actions */
+    if (argc > 1 && !strcmp(argv[1], "--capture-pad")) { int input_capture_main(void); return input_capture_main(); }
+    if (argc > 1 && !strcmp(argv[1], "--list-actions")) { int input_list_main(void); return input_list_main(); }
     /* no arguments: the disc tools/setup.py extracted next to the executable (build/disc) */
     static char def_dol[1100], def_root[1024];
     char *def_argv[4] = {argv[0], def_dol, def_root, NULL};
@@ -634,6 +638,7 @@ int main(int argc, char **argv) {
     if (!ENV("RT_HOSTPROF_GPU")) hostprof_start();
     void mods_load(void);
     mods_load();
+    controls_init();
     fprintf(stderr, "boot: entry %08X (%s)\n", g_entry, fn_name(g_entry));
     call_indirect(c, g_entry);
     fprintf(stderr, "entry returned\n");

@@ -179,9 +179,10 @@ class Launcher : Form {
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(ControlsPage());
         tabs.TabPages.Add(GamePage());
+        tabs.TabPages.Add(NetplayPage());
 
         var play = new Button { Text = "Play", Font = new Font("Segoe UI", 12, FontStyle.Bold), Width = 160, Height = 44, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
-        play.Click += (s, e) => Play();
+        play.Click += (s, e) => Play(null);
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 60 };
         play.Location = new Point(bottom.Width - play.Width - 12, 8);
         bottom.Controls.Add(play);
@@ -382,11 +383,95 @@ class Launcher : Form {
         return page;
     }
 
+    // ---------------------------------------------------------------- netplay
+
+    TextBox hostPort, joinAddr;
+    ComboBox netPlayers, netDelay;
+    Label netStatus;
+    Button netCancel;
+    Process waiting;   // a netplay session still being set up
+
+    TabPage NetplayPage() {
+        var page = new TabPage("Netplay");
+        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
+        var intro = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Text =
+            "Play with friends over the internet or a local network (experimental). Everybody needs this same version of " +
+            "the port and the USA disc. The host's save data is used for the session (unlocked characters and stadiums); " +
+            "nobody's own save changes." };
+        var hostBox = new GroupBox { Text = "Host a game", AutoSize = true, Padding = new Padding(10), Margin = new Padding(3, 12, 3, 3) };
+        var hf = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, WrapContents = false };
+        var hr = new FlowLayoutPanel { AutoSize = true };
+        hostPort = new TextBox { Text = Opt("netport", "7700"), Width = 70 };
+        netPlayers = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+        netPlayers.Items.AddRange(new object[] { "2 players", "3 players", "4 players" });
+        int np;
+        netPlayers.SelectedIndex = int.TryParse(Opt("netplayers", "2"), out np) && np >= 2 && np <= 4 ? np - 2 : 0;
+        var host = new Button { Text = "Host", AutoSize = true };
+        host.Click += (s, e) => StartNet(true);
+        hr.Controls.AddRange(new Control[] { new Label { Text = "UDP port", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, hostPort, netPlayers, host });
+        var addrs = new Label { AutoSize = true, MaximumSize = new Size(680, 0), Text =
+            "Tell the others your address and the port: " + LocalAddresses() + " on your network. Over the internet they need " +
+            "your public address (search \"what is my IP\") and your router must forward the UDP port to this PC; or use a " +
+            "virtual LAN such as Tailscale or ZeroTier." };
+        hf.Controls.AddRange(new Control[] { hr, addrs });
+        hostBox.Controls.Add(hf);
+        var joinBox = new GroupBox { Text = "Join a game", AutoSize = true, Padding = new Padding(10), Margin = new Padding(3, 12, 3, 3) };
+        var jr = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
+        joinAddr = new TextBox { Text = Opt("netjoin", ""), Width = 240 };
+        var join = new Button { Text = "Join", AutoSize = true };
+        join.Click += (s, e) => StartNet(false);
+        jr.Controls.AddRange(new Control[] { new Label { Text = "Host address:port", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, joinAddr, join });
+        joinBox.Controls.Add(jr);
+        var dr = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
+        netDelay = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        netDelay.Items.Add("Automatic (from the connection)");
+        for (int i = 1; i <= 8; i++) netDelay.Items.Add(i + " frame" + (i > 1 ? "s" : "") + " (" + Math.Round(i * 16.683) + " ms)");
+        int nd;
+        netDelay.SelectedIndex = int.TryParse(Opt("netdelay", "0"), out nd) && nd >= 0 && nd <= 8 ? nd : 0;
+        dr.Controls.AddRange(new Control[] { new Label { Text = "Input delay (the host's setting is used)", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, netDelay });
+        netStatus = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 16, 3, 3), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        netCancel = new Button { Text = "Cancel", AutoSize = true, Visible = false };
+        netCancel.Click += (s, e) => { try { if (waiting != null && !waiting.HasExited) waiting.Kill(); } catch (Exception) { } };
+        p.Controls.AddRange(new Control[] { intro, hostBox, joinBox, dr, netStatus, netCancel });
+        page.Controls.Add(p);
+        return page;
+    }
+
+    static string LocalAddresses() {
+        var l = new List<string>();
+        try {
+            foreach (var a in System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()))
+                if (a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(a)) l.Add(a.ToString());
+        } catch (Exception) { }
+        return l.Count > 0 ? string.Join(" or ", l.ToArray()) : "(unknown)";
+    }
+
+    void StartNet(bool hosting) {
+        var env = new Dictionary<string, string>();
+        if (hosting) {
+            int port;
+            if (!int.TryParse(hostPort.Text.Trim(), out port) || port < 1 || port > 65535) { netStatus.Text = "The port must be a number from 1 to 65535."; return; }
+            env["RT_NET_HOST"] = port.ToString();
+            env["RT_NET_PLAYERS"] = (netPlayers.SelectedIndex + 2).ToString();
+            if (netDelay.SelectedIndex > 0) env["RT_NET_DELAY"] = netDelay.SelectedIndex.ToString();
+        } else {
+            string a = joinAddr.Text.Trim();
+            if (a.IndexOf(':') < 0) { netStatus.Text = "Enter the host's address and port, like 203.0.113.5:7700."; return; }
+            env["RT_NET_JOIN"] = a;
+        }
+        options["netport"] = hostPort.Text.Trim();
+        options["netplayers"] = (netPlayers.SelectedIndex + 2).ToString();
+        options["netjoin"] = joinAddr.Text.Trim();
+        options["netdelay"] = netDelay.SelectedIndex.ToString();
+        netStatus.Text = hosting ? "Waiting for players to join..." : "Connecting...";
+        Play(env);
+    }
+
     static void OpenFolder(string f) { Directory.CreateDirectory(f); Process.Start("explorer.exe", "\"" + f + "\""); }
 
     // ---------------------------------------------------------------- play
 
-    void Play() {
+    void Play(Dictionary<string, string> net) {
         if (!File.Exists(Path.Combine(dir, "disc", "sys", "main.dol"))) {
             MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -398,23 +483,41 @@ class Launcher : Form {
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (glyphs.SelectedIndex > 0) psi.EnvironmentVariables["RT_GLYPHS"] = GLYPHS[glyphs.SelectedIndex];
-        if (!showLog.Checked) {
+        if (net != null) foreach (var kv in net) psi.EnvironmentVariables[kv.Key] = kv.Value;
+        bool capture = !showLog.Checked || net != null;   // netplay: the launcher shows the session's progress
+        if (capture) {
             psi.CreateNoWindow = true;
             psi.RedirectStandardError = true;
         }
         Process game;
         try { game = Process.Start(psi); } catch (Exception ex) { MessageBox.Show("Couldn't start the game:\r\n" + ex.Message, Text); return; }
-        if (!showLog.Checked) {
+        if (net != null) { waiting = game; netCancel.Visible = true; }
+        bool started = net == null;
+        if (capture) {
             // the log goes to %APPDATA%\mss-recomp\mss.log
             var w = new StreamWriter(Path.Combine(data, "mss.log"), false) { AutoFlush = true };
-            game.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (w) w.WriteLine(e.Data); };
+            game.ErrorDataReceived += (s, e) => {
+                if (e.Data == null) return;
+                lock (w) w.WriteLine(e.Data);
+                if (net != null && e.Data.StartsWith("netplay: ")) {
+                    string m = e.Data.Substring(9);
+                    BeginInvoke(new Action(() => {
+                        netStatus.Text = char.ToUpper(m[0]) + m.Substring(1);
+                        if (!started && m.StartsWith("starting")) { started = true; netCancel.Visible = false; Hide(); }
+                    }));
+                }
+            };
             game.BeginErrorReadLine();
             game.EnableRaisingEvents = true;
             game.Exited += (s, e) => { lock (w) w.Close(); };
         }
-        Hide();
+        if (started) Hide();
         game.EnableRaisingEvents = true;
-        game.Exited += (s, e) => BeginInvoke(new Action(() => { Show(); Activate(); }));
+        game.Exited += (s, e) => BeginInvoke(new Action(() => {
+            if (net != null && !started) netStatus.Text = "The session didn't start (cancelled, or see the game's message / Game tab, Open last log).";
+            if (net != null) { netCancel.Visible = false; waiting = null; }
+            Show(); Activate();
+        }));
     }
 
     [STAThread]

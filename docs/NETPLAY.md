@@ -1,80 +1,81 @@
-# Online multiplayer: design notes
+# Online multiplayer (experimental)
 
-Status: groundwork. Nothing here is implemented yet beyond what the game and runtime already do; this
-is the plan and what has been checked.
+Status: working on the `netplay-experimental` branch. Two copies on one PC play a session in lockstep
+with identical frames, and player 2's inputs reach the game over the network (they join an exhibition
+match). Not yet tried between two different PCs or over the internet.
 
-## Approach: lockstep on inputs
+## How to play
 
-Every player runs the whole game; only controller inputs travel over the network. Each emulated frame,
-every machine applies the same inputs for every player, so every machine computes the same game. This is
-how Dolphin's netplay works, and it fits a recompilation well: a match's state is ~90 MB of console
-memory plus GPU state (too big to send), while one player's input for one frame is ~16 bytes.
+In the launcher's **Netplay** tab:
 
-Requirement: given the same inputs, the game must run *identically* on every machine.
+- **Host:** pick a UDP port (default 7700) and the number of players, press **Host**, and tell the
+  others your address and the port. On a local network that's the address the tab shows. Over the
+  internet it's your public address, and your router has to forward that UDP port to your PC (or use a
+  virtual LAN like Tailscale or ZeroTier and give its address).
+- **Join:** enter `address:port` and press **Join**.
 
-### Checked: the runtime is deterministic in RT_DETERMINISTIC mode
+The game starts on every machine once everybody has joined. Player 1 is the host, the others are
+players 2-4 in the order they joined; in the game they are remotes 2-4 (e.g. "Press A to participate").
+The launcher's **Cancel** stops waiting.
 
-`RT_DETERMINISTIC=1` already exists (virtual time instead of the wall clock, GPU work on the game thread,
-interrupts delivered at fixed points). Two runs of the same scripted session (boot → menus → Practice →
-batting with swings, 6000 frames, 120 frames compared) produced **bit-identical frames**, also when both
-ran at the same time on one machine. So the recompiled code, the interrupt timing and the renderer's
-effect on the game are reproducible given the inputs.
+Without the launcher: `RT_NET_HOST=7700 [RT_NET_PLAYERS=2..4] mss.exe` / `RT_NET_JOIN=host:7700 mss.exe`,
+`RT_NET_DELAY=n` fixes the input delay, `RT_NETLOG=1` logs the session.
 
-Not yet checked: two different machines (e.g. AMD vs Intel CPU, AMD vs NVIDIA GPU). Expected to hold
-for the CPU side (same binary, SSE2 doubles, `-ffp-contract=off`, no x87); the risk is the GPU if the
-game reads rendered pixels back into game logic (EFB reads / copies used for gameplay, not just display).
-A desync check (below) will show it.
+Requirements, checked before the game starts: the same game (main.dol hash) and the same runtime
+(a hash of the source, so separately compiled copies of the same version connect). The host's save data
+is sent to everyone and each machine plays from a temporary copy (`%TEMP%\mss-netplay-<n>`), so the
+unlocks are the host's and nobody's own save changes. The host's 4:3 / 16:9 setting is used.
 
-## What has to be built
+## How it works
 
-1. **Players 2-4.** The runtime emulates only Wii Remote 1 (WPAD channel 0; others report "no
-   controller"). Give each channel its own emulated remote + Nunchuk, and each player their own bindings
-   (`controls.ini` sections per player; launcher: a player selector on the Controls tab). This is also
-   **local multiplayer** on one PC with several controllers, and it's the input path netplay feeds.
-   Where: `wpad.c` (WPADProbe / WPADRead / connect + extension callbacks per channel), `input.c` (per
-   player bindings and device assignment), `controls.c` (part-of-game tracking per player: one player
-   bats while another fields).
+**Lockstep on inputs.** Every player runs the whole game; only controller inputs travel. Each
+retrace (59.94 per second, when the game reads the Wii Remotes), every machine feeds the game the same
+inputs for every player, so every machine computes the same game. What travels is the Wii-side state
+after the bindings (`WiiFrame`, 20 bytes: buttons, accelerometer, pointer, Nunchuk stick), so players
+can have different controls.
 
-2. **Real-time deterministic mode.** Deterministic mode currently runs as fast as it can. Pace it to the
-   console's 59.94 Hz retrace from the wall clock while keeping virtual time inside the game (sleep
-   until the next frame is due). Check the frame rate with GPU work on the game thread at full
-   resolution; if it's too slow, keep the GPU thread but make the GPU's interrupts (token / finish)
-   land at deterministic points (e.g. the next retrace) instead of when the GPU thread gets there.
-   The emulated clock starts at 2000-01-01 in this mode; netplay can start it from a date the host
-   picks (saves are dated with it).
+**Determinism.** The session runs in deterministic mode: virtual time advanced by the game's own
+progress, GPU work and interrupts at fixed points, so the same inputs give the same game. Real-time
+pacing (`RT_REALTIME`) holds it to the console's speed: a retrace is never shown sooner than the
+console would, and a machine that falls behind (or waits for another player) moves its schedule rather
+than rushing. Virtual time per loop iteration and time-base read is set close to a real Wii CPU so busy
+scenes keep 60 fps.
 
-3. **The input exchange.** At each retrace (`wpad_tick`, where inputs enter the game) a machine needs
-   every player's input for that frame:
-   - local inputs are sampled, tagged with frame number N + delay (2-4 frames, i.e. 33-66 ms, hides
-     the network round trip), applied locally at that frame and sent to the others;
-   - the frame waits until all players' inputs for it have arrived (a stall rather than a desync);
-   - UDP, each packet repeats the last few frames' inputs (losses cost nothing extra);
-   - per player per frame: buttons (16 bits), Nunchuk stick (2 bytes), shake state, pointer (4 bytes).
-   Input sent is the Wii-side state after `controls.c`, so players can use different bindings.
+**Latency.** A player's input for retrace *t* is sent at their retrace *t − delay*; retrace *t* waits
+until every player's input for it has arrived. The host measures the round trip before starting and
+picks the smallest delay that covers half of it plus a 4 ms margin:
 
-4. **Session setup.** In the launcher: Host (port) / Join (address), player slots, chat-free lobby.
-   Before starting, all machines must match: disc (main.dol SHA-1, already checked by the build),
-   build (a hash of mss.exe), settings that affect the game (4:3 / 16:9 changes the camera, so it must
-   match), and **save data** (unlocked characters / stadiums live in the save): the host sends its save
-   files, every machine runs from a temporary copy (`RT_NAND` already points the runtime at another
-   save folder), so nobody's own save changes.
+| Round trip | Input delay |
+|---|---|
+| under ~25 ms (LAN, same city) | 1 frame (17 ms) |
+| ~25-58 ms | 2 frames (33 ms) |
+| ~58-92 ms | 3 frames (50 ms) |
 
-5. **Desync detection.** Every second, hash the game's state (MEM1, or the parts the game logic uses)
-   and exchange the hash; on mismatch, stop and report the frame (and save both states for debugging —
-   `RT_SNAP` already writes them).
+That's the whole added latency: inputs are read at the retrace where the game consumes them (no
+extra buffering), and there's no frame pacing queue in between. Each packet repeats every frame the
+receiver hasn't acknowledged, so a lost packet costs nothing but the next one (no retransmission
+timeouts). A machine that is ahead in phase waits once and then adopts the other's phase, so stalls
+don't repeat.
 
-6. **Connectivity.** Start with direct connections (host forwards a UDP port, or Tailscale / ZeroTier
-   style virtual LANs). Later: a small relay or hole-punching service.
+**Topology.** A star: players send to the host, the host forwards everyone's inputs to everyone. Only
+the host needs a reachable port. With 3-4 players, inputs between two non-host players take two hops.
 
-7. **Later: rollback.** Lockstep with a few frames of delay is the simple, robust start. Rollback
-   (predict remote inputs, re-simulate on correction) needs fast save / restore of the whole emulated
-   state several times per frame; possible later (MEM1 + MEM2 + CPU + GPU state), not for the first
-   version.
+**Desync check.** Every 2 seconds each machine hashes an eighth of the game's memory (a different
+eighth each time) and the hashes are compared; a mismatch stops the session with a message, rather
+than letting the players see different games.
 
-## Order of work
+## What could go wrong / next steps
 
-1 → 2 → a local "two copies on one PC" test of 3 (loopback) → 4 → 5 → test between two PCs → 6.
-
-Useful existing pieces: `RT_DETERMINISTIC` (virtual time), `RT_ACTIONS` / `RT_INPUT` (scripted inputs:
-the same mechanism remote inputs will use), `RT_SNAP` (state dumps), `RT_NAND` (separate save folder),
-the main.dol hash check in `tools/setup.py`.
+- **Different PCs.** Expected to be deterministic across CPUs (same code, SSE2 doubles, no fused
+  multiply-add); the GPU could matter if the game read rendered pixels back into game logic. The
+  desync check will show it. Not tested yet.
+- **Adaptive delay.** The delay is fixed for the session. Changing it in-game needs all machines to
+  switch at the same retrace (doable: announce "from retrace N, delay D").
+- **Rollback.** Would hide the delay entirely (local inputs apply immediately; the game is re-run
+  when a remote input differs from the prediction). It needs saving and restoring the whole emulated
+  state several times a frame: guest memory (fast with dirty-page tracking) but also the guest threads,
+  which run as host fibers with their own host stacks, and the runtime's own state (DVD, audio, GPU).
+  A big project; lockstep with a 1-2 frame delay comes first.
+- **Spectators, reconnecting, chat:** not done.
+- **NAT traversal.** Only the host needs a forwarded port; hole punching through a small rendezvous
+  server would remove even that.

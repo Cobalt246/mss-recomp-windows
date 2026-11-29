@@ -78,6 +78,14 @@ to the sideways style for batting and pitching (tap / hold swings and pitches), 
 the inputs of the style in use; the in-game Controls screen has no effect. `RT_CONTROLS=wii` turns
 this off and gives the game's own styles, as on a Wii. Real Wii Remotes aren't supported on Windows.
 
+## Netplay (experimental)
+
+Play with friends over the internet or a local network from the launcher's **Netplay** tab: one
+player hosts (picks a UDP port, forwarded on their router for internet play), the others join with
+`address:port`. Inputs are exchanged in lockstep with the smallest delay the connection allows (one
+frame, 17 ms, on a LAN). Everyone needs this same version and the USA disc; the host's save is used for
+the session without changing anyone's own. Details and status: [docs/NETPLAY.md](docs/NETPLAY.md).
+
 ## Settings
 
 The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, and a log window for troubleshooting
@@ -155,6 +163,7 @@ run `build-windows.bat` again.
 - `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
   translation into the game's Wii Remote / Nunchuk styles, part by part of a match
 - `runtime/glyphs.c` – the game's button icons redrawn with the bound inputs
+- `runtime/net.c` – netplay: session setup and the lockstep input exchange
 - `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)
 - `tools/launcher/Launcher.cs` – the launcher (controls and options, Windows Forms)
 - `runtime/gpu.c`, `gfx.c` – GX command stream decoding and the OpenGL renderer

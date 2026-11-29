@@ -64,7 +64,7 @@ or controller input; right-click to remove one or reset it. They're saved in
 The defaults are a starting point (controller: Cross / A = confirm, swing, pitch, throw, advance; Circle /
 B = back, return runners; Square / X = dash, bunt; Triangle / Y = star swing / pitch, jump; left stick =
 move; right stick = pointer; keyboard: Space, arrows, WASD, Z, ...). The pointer follows the mouse
-exactly (the Wii's pointer smoothing is off). Esc quits.
+exactly (the Wii's pointer smoothing is off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
 
 **Button icons:** the game's Wii Remote button icons (in menus, hints and the control guides) are
 redrawn with your own controls: the icon for "A" in a menu shows your Confirm binding, the "2" while

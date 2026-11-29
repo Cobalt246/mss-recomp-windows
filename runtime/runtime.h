@@ -38,6 +38,24 @@ typedef struct {
     int gesture;            /* 0 swing, 1 / 2 overhand throw (either sign) */
     float rest_y, rest_z;   /* resting gravity (flat: 0,1; pointing up: 1,0) */
 } HostPad;
+/* what one Wii Remote (+ Nunchuk) gives the game for one retrace: WPADRead's data. Built from the local
+ * player's input each retrace; in netplay these are what the machines exchange (so it has fixed-size
+ * fields only, and floats travel as their bits). */
+typedef struct {
+    u16 buttons;            /* WPAD_BUTTON_* including Nunchuk Z (0x2000) / C (0x4000) */
+    s16 acc[3];             /* WPAD units, ~100 per g */
+    s8 nc_x, nc_y;          /* Nunchuk stick, -100..100 (+y up, as WPAD has it) */
+    u8 flags;               /* WF_* */
+    u8 pad_;
+    float ir_x, ir_y;       /* pointer, -1..1 */
+} WiiFrame;
+enum { WF_NUNCHUK = 1, WF_IR = 2, WF_PRESENT = 4 };
+extern WiiFrame g_wii[4];
+/* net.c: netplay (lockstep on WiiFrames) */
+int net_init(const char *dol_path);  /* RT_NET_HOST / RT_NET_JOIN: set up the session before boot; 0 = offline */
+int net_active(void);
+int net_local_channel(void);         /* the local player's remote (0 offline) */
+void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every channel's frame for this retrace */   /* this retrace's frame per channel (WF_PRESENT: a remote is connected) */
 /* controls.c: what the bound actions make the game read this tick */
 typedef struct {
     u16 buttons;            /* Wii Remote buttons */

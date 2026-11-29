@@ -259,11 +259,17 @@ void ppc_sc(CPU *c, u32 pc) { (void)c; (void)pc; }
 void ppc_rfi(CPU *c, u32 pc) { (void)c; (void)pc; }
 
 u64 g_virtual_tb;   /* deterministic mode: time advances with guest progress */
+u64 g_vt_idle, g_vt_loop, g_vt_mftb;   /* RT_VTLOG: where virtual time went */
 int g_deterministic;
 u32 ppc_mftb(CPU *c, int upper) {
     (void)c;
     if (g_deterministic) {
-        g_virtual_tb += upper ? 0 : 64;
+        /* virtual time per time-base read: 64 for tests; at the console's speed (RT_REALTIME) about
+         * what a read costs on the console, since some scenes read it thousands of times a frame */
+        static u64 step;
+        if (!step) step = ENV("RT_DET_MFTB") ? (u64)atoi(ENV("RT_DET_MFTB")) : ENV("RT_REALTIME") ? 2 : 64;
+        g_virtual_tb += upper ? 0 : step;
+        extern u64 g_vt_mftb; if (!upper) g_vt_mftb += step;
         return upper ? (u32)(g_virtual_tb >> 32) : (u32)g_virtual_tb;
     }
     /* the time base counts from 2000-01-01 local time (the Wii's epoch and clock), so OSGetTime gives
@@ -611,6 +617,7 @@ int main(int argc, char **argv) {
         argc = 3;
         argv = def_argv;
     }
+    net_init(argv[1]);   /* netplay (RT_NET_HOST / RT_NET_JOIN): the session is set up before the game boots */
 #ifdef _WIN32
     SetUnhandledExceptionFilter(on_crash);
     timeBeginPeriod(1);   /* 1 ms sleeps: the timer thread and VI pacing need them */

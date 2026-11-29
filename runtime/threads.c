@@ -219,6 +219,7 @@ static u64 now_tb(void) {
 static u64 dec_deadline;
 static int dec_armed;
 static u64 vi_next;
+static void realtime_pace(void);
 #define VI_PERIOD ((u64)TB_CLOCK * 1001 / 60000)
 
 void rt_set_dec(u32 v) {
@@ -299,6 +300,16 @@ static int poll_irqs(CPU *c) {
     if (ios_deliver(c))   /* IPC replies */
         any = 1;
     if (now >= vi_next) {
+        realtime_pace();   /* RT_REALTIME: a retrace no sooner than the console would show it */
+        if (ENV("RT_VTLOG")) {
+            static unsigned n;
+            extern u64 g_vt_idle, g_vt_loop, g_vt_mftb;
+            if (++n % 60 == 0) {
+                fprintf(stderr, "vt: frame %llu idle %.0f%% loops %.0f%% mftb %.0f%%\n", (unsigned long long)g_gpu.frames,
+                        g_vt_idle * 100.0 / (60.0 * VI_PERIOD), g_vt_loop * 100.0 / (60.0 * VI_PERIOD), g_vt_mftb * 100.0 / (60.0 * VI_PERIOD));
+                g_vt_idle = g_vt_loop = g_vt_mftb = 0;
+            }
+        }
         vi_next += VI_PERIOD;
         if (vi_next < now)
             vi_next = now + VI_PERIOD;
@@ -319,6 +330,34 @@ static int poll_irqs(CPU *c) {
     return any;
 }
 
+/* RT_REALTIME (netplay): deterministic mode at the console's speed. Virtual time may not run ahead of
+ * the wall clock; when the host falls behind (or netplay waits for another player) the schedule moves
+ * instead of rushing to catch up. */
+static long long pace_base_ns;
+/* netplay waited this long for another player: keep the new phase instead of making up for it */
+void rt_pace_shift(long long ns) { if (pace_base_ns) pace_base_ns += ns; }
+static void realtime_pace(void) {
+    static int on = -1;
+    if (on < 0) on = ENV("RT_REALTIME") != NULL;
+    if (!on) return;
+    long long base_ns = pace_base_ns;
+    static u64 base_tb;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    long long now = (long long)ts.tv_sec * 1000000000ll + ts.tv_nsec;
+    if (!base_ns) { pace_base_ns = now; base_tb = g_virtual_tb; return; }
+    long long due = base_ns + (long long)((g_virtual_tb - base_tb) * 1000000000ull / TB_CLOCK);
+    if (now - due > 50000000ll) { pace_base_ns += now - due; return; }   /* behind: don't rush */
+    while (due - now > 1500000ll) {   /* sleep to within ~1 ms, then spin */
+        long long ms = (due - now) / 1000000ll - 1;
+        struct timespec sl = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000l};
+        nanosleep(&sl, NULL);
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        now = (long long)ts.tv_sec * 1000000000ll + ts.tv_nsec;
+    }
+    while (now < due) { clock_gettime(CLOCK_MONOTONIC, &ts); now = (long long)ts.tv_sec * 1000000000ll + ts.tv_nsec; }
+}
+
 u64 dvd_next_due(void);
 static void wait_next_event(void) {
     u64 now = now_tb(), next = vi_next;
@@ -329,8 +368,11 @@ static void wait_next_event(void) {
     if (dec_armed && dec_deadline < next)
         next = dec_deadline;
     if (g_deterministic) {
-        if (next > now)
+        if (next > now) {
             g_virtual_tb += next - now;
+            extern u64 g_vt_idle; g_vt_idle += next - now;
+        }
+        realtime_pace();
         return;
     }
     if (next > now) {
@@ -485,8 +527,15 @@ void rt_timer_start(void) {
 /* at a loop back-edge with an interrupt possibly due: deliver it as an exception would, with the
  * interrupted code's registers fully preserved */
 void rt_async_irq(CPU *c) {
-    if (g_deterministic)
-        g_virtual_tb += 16;
+    if (g_deterministic) {
+        /* virtual time per loop iteration: 16 for tests (RT_DETERMINISTIC alone); at the console's
+         * speed (RT_REALTIME, netplay) closer to a real Wii CPU, so busy scenes keep their frame rate
+         * (RT_DET_STEP=n overrides) */
+        static u64 step;
+        if (!step) step = ENV("RT_DET_STEP") ? (u64)atoi(ENV("RT_DET_STEP")) : ENV("RT_REALTIME") ? 2 : 16;
+        g_virtual_tb += step;
+        extern u64 g_vt_loop; g_vt_loop += step;
+    }
     else
         g_irq_pending = 0;
     if (in_irq || !(c->msr & 0x8000u) || mr32(0x800000E4u) == 0)

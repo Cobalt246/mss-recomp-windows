@@ -52,18 +52,25 @@ int controls_own(void) {
 
 enum { P_MENU, P_BAT, P_PITCH, P_FIELD, P_RUN };
 static const char *PNAME[] = {"menu", "batting", "pitching", "fielding", "running"};
-static u64 now, seen[5], seen_match;
+static u64 now, seen[4][5], seen_match[4];   /* per player (controller) */
 #define RECENT(t) ((t) && now - (t) < 20)
-/* the part whose code asked last; it stays for as long as the match does (the batting code, for one,
- * doesn't ask every frame) and falls back to menus only once no match code asks any more */
-static int part(void) {
+static int last_specific(int pl) {
     int best = P_MENU;
     u64 t = 0;
     for (int p = P_BAT; p <= P_RUN; p++)
-        if (seen[p] > t) { best = p; t = seen[p]; }
-    if (best == P_MENU) return RECENT(seen_match) ? P_FIELD : P_MENU;
-    return RECENT(t) || RECENT(seen_match) ? best : P_MENU;
+        if (seen[pl][p] > t) { best = p; t = seen[pl][p]; }
+    return best;
 }
+/* the part of the game player pl is in: the part whose code asked last for them; it stays for as long
+ * as the match does (the batting code, for one, doesn't ask every frame) and falls back to menus only
+ * once no match code asks any more */
+static int part_of(int pl) {
+    int best = last_specific(pl);
+    if (best == P_MENU) return RECENT(seen_match[pl]) ? P_FIELD : P_MENU;
+    return RECENT(seen[pl][best]) || RECENT(seen_match[pl]) ? best : P_MENU;
+}
+static int local_player(void) { return net_local_channel(); }
+static int part(void) { return part_of(local_player()); }
 
 static u32 fn_containing(u32 addr) {
     u32 lo = 0, hi = g_fn_count;
@@ -94,27 +101,38 @@ static int caller_part(u32 lr) {
 void FN_fn_8015BA5C(CPU *c) {
     u32 live = mr32(LIVE_SETTINGS) + (u32)(s32)(s8)c->r[4];
     if (!controls_own()) { c->r[3] = mr8(live + 0x3A) ? 2 : mr8(live + 0x3E) ? 1 : 0; return; }
-    int p = caller_part(c->lr);
-    if (p <= P_RUN) seen[p] = now;
-    else if (p == 5) seen_match = now;
+    int p = caller_part(c->lr), pl = (s32)(s8)c->r[4] & 3;
+    if (p <= P_RUN) seen[pl][p] = now;
+    else if (p == 5) seen_match[pl] = now;
     c->r[3] = p == P_BAT || p == P_PITCH ? 2 : 1;
 }
 
-static int sideways_part(void) { int p = part(); return p == P_BAT || p == P_PITCH; }
+static int sideways_part(int pl) { int p = part_of(pl); return p == P_BAT || p == P_PITCH; }
 
-/* fn_8015AF04 reads the style (and Nunchuk) bytes itself on the per-frame input path */
+/* fn_8015AF04 reads the style (and Nunchuk) bytes itself on the per-frame input path: the players
+ * batting or pitching see the sideways style and no Nunchuk */
 static int sideways_while(CPU *c, void *user) {
-    if (!sideways_part()) return 0;   /* run as it is */
+    int any = 0;
+    for (int p = 0; p < 4; p++) any |= sideways_part(p);
+    if (!any) return 0;   /* run as it is */
     u32 live = mr32(LIVE_SETTINGS);
     u8 saved[8];
     for (int i = 0; i < 8; i++) saved[i] = mr8(live + 0x3A + i);
-    for (int p = 0; p < 4; p++) { mw8(live + 0x3A + p, 1); mw8(live + 0x3E + p, 0); }
+    for (int p = 0; p < 4; p++) if (sideways_part(p)) { mw8(live + 0x3A + p, 1); mw8(live + 0x3E + p, 0); }
     void rt_call_original(CPU *c, u32 addr);
     rt_call_original(c, (u32)(uintptr_t)user);
     for (int i = 0; i < 8; i++) mw8(live + 0x3A + i, saved[i]);
     return 1;
 }
-static int running(CPU *c, void *user) { (void)c; (void)user; seen[P_RUN] = now; return 0; }
+/* the running code doesn't say for whom: the batting side's players (the batter becomes a runner) */
+static int running(CPU *c, void *user) {
+    (void)c; (void)user;
+    for (int pl = 0; pl < 4; pl++) {
+        int p = last_specific(pl);
+        if (p == P_BAT || p == P_RUN) seen[pl][P_RUN] = now;
+    }
+    return 0;
+}
 
 /* KPADRead(chan, KPADStatus *buf, len) -> samples: the pointer is exactly where the mouse / stick put it.
  * KPAD smooths and lags the position it computes from the sensor-bar dots (a Wii Remote shakes in the
@@ -126,12 +144,12 @@ static int exact_pointer(CPU *c, void *user) {
     void rt_call_original(CPU *c, u32 addr);
     rt_call_original(c, 0x805FCE10u);
     s32 n = (s32)c->r[3];
-    if (chan != 0 || !g_pad.ir_valid) return 1;
+    if (chan < 0 || chan > 3 || !(g_wii[chan].flags & WF_IR)) return 1;
     for (s32 i = 0; i < n && i < 16; i++) {
         u32 st = buf + 0x84 * (u32)i;
         if ((s8)mr8(st + 0x5E) <= 0) continue;   /* KPAD doesn't see the pointer (off screen) */
-        mw32(st + 0x20, f2u(g_pad.ir_x));
-        mw32(st + 0x24, f2u(g_pad.ir_y));
+        mw32(st + 0x20, f2u(g_wii[chan].ir_x));
+        mw32(st + 0x24, f2u(g_wii[chan].ir_y));
     }
     return 1;
 }

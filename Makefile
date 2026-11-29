@@ -17,7 +17,7 @@ PYTHON ?= python
 # more for deep guest call chains
 # (static: no MinGW runtime DLLs needed next to the .exe)
 LDFLAGS = -static -Wl,--stack,33554432
-LIBS = -lm -lpthread -lopengl32 -lwinmm -lgdi32
+LIBS = -lm -lpthread -lopengl32 -lwinmm -lgdi32 -lws2_32
 MOD_LIBS = -static -lopengl32 -lpthread
 # SDL is loaded at run time: MSYS2's SDL2.dll (sdl2-compat) with the SDL3 it forwards to
 DLL_DIR = $(dir $(shell which gcc 2>/dev/null))
@@ -67,6 +67,10 @@ build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h runt
 	$(CC) $(CFLAGS) -W -Wall -c $< -o $@
 build/obj:
 	mkdir -p $@
+# netplay only connects machines built from the same source (line endings don't count)
+SOURCE_HASH := $(shell cat runtime/*.c runtime/*.h tools/ppcrecomp.py 2>/dev/null | tr -d '' | cksum | cut -d' ' -f1)
+build/obj/rt_net.o: CFLAGS += -DRT_SOURCE_HASH=$(SOURCE_HASH)ull
+build/obj/rt_net.o: $(RT_SRC) $(wildcard runtime/*.h) tools/ppcrecomp.py
 
 GEN:
 	$(PYTHON) tools/setup.py --force-gen "$(or $(GAME),build/disc)"

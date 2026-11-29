@@ -1,5 +1,7 @@
 /* Wii Remote: the Bluetooth stack (WUD/BTE) is skipped; WPAD's public API is answered from host
- * input. One remote is connected on channel 0. The KPAD library above runs as recompiled code. */
+ * input. Each retrace the local player's input becomes a WiiFrame for their channel (channel 0 when
+ * playing alone); in netplay (net.c) every player's frame arrives for every machine, so up to four
+ * remotes are connected. The KPAD library above runs as recompiled code. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +15,8 @@
 HostPad g_pad = {.acc_z = 1.0f, .rest_z = 1.0f, .ir_valid = 1};
 
 static u32 connect_cb[4], ext_cb[4], sampling_cb[4], fmt[4];
-static int announced, ext_announced;
+static int announced[4], ext_announced[4];
+WiiFrame g_wii[4];
 static int nunchuk(void) { return ENV("RT_NUNCHUK") != NULL || g_wm.nunchuk || controls_nunchuk(); }
 #define WPAD_DEV_FREESTYLE 1
 
@@ -112,6 +115,28 @@ static void swing_step(void) {
     if (++g_pad.swing_t > SWING_N) g_pad.swing_t = 0;
 }
 
+/* the local player's remote this retrace, as the game will read it */
+static void local_frame(WiiFrame *f) {
+    memset(f, 0, sizeof *f);
+    f->flags = WF_PRESENT;
+    u16 btn = g_pad.buttons | g_wm.buttons | g_ctl.buttons;
+    f->acc[0] = (s16)(g_pad.acc_x * 100);
+    f->acc[1] = (s16)(g_pad.acc_y * 100);
+    f->acc[2] = (s16)(g_pad.acc_z * 100);
+    if (g_pad.ir_valid) { f->flags |= WF_IR; f->ir_x = g_pad.ir_x; f->ir_y = g_pad.ir_y; }
+    if (nunchuk()) {
+        f->flags |= WF_NUNCHUK;
+        if (g_pad.nc_z || g_ctl.nc_z) btn |= 0x2000;   /* WPAD_BUTTON_Z */
+        if (g_pad.nc_c || g_ctl.nc_c) btn |= 0x4000;   /* WPAD_BUTTON_C */
+        float nx = g_pad.nc_x + g_ctl.nc_x, ny = g_pad.nc_y + g_ctl.nc_y;
+        nx = nx < -1 ? -1 : nx > 1 ? 1 : nx;
+        ny = ny < -1 ? -1 : ny > 1 ? 1 : ny;
+        f->nc_x = (s8)(nx * 100);
+        f->nc_y = (s8)(-ny * 100);   /* stick up is +y */
+    }
+    f->buttons = btn;
+}
+
 /* called on every VI retrace (interrupt context) */
 void watch_tick(u64 ticks);
 void mod_frame(void);
@@ -141,16 +166,23 @@ void wpad_tick(CPU *c) {
     }
     void mod_input(void);
     mod_input();
-    if (!announced) {
-        announced = 1;
-        if (connect_cb[0])
-            guest_call(c, connect_cb[0], 0, 0);   /* chan 0 connected, WPAD_ERR_NONE */
-    } else if (!ext_announced && nunchuk() && ext_cb[0]) {
-        ext_announced = 1;
-        guest_call(c, ext_cb[0], 0, WPAD_DEV_FREESTYLE);   /* Nunchuk plugged in */
+    WiiFrame local;
+    local_frame(&local);
+    net_tick(ticks, &local, g_wii);   /* every channel's frame for this retrace (alone: just ours) */
+    for (int ch = 0; ch < 4; ch++) {
+        if (!(g_wii[ch].flags & WF_PRESENT)) continue;
+        if (!announced[ch]) {
+            announced[ch] = 1;
+            if (connect_cb[ch])
+                guest_call(c, connect_cb[ch], (u32)ch, 0);   /* connected, WPAD_ERR_NONE */
+        } else if (!ext_announced[ch] && (g_wii[ch].flags & WF_NUNCHUK) && ext_cb[ch]) {
+            ext_announced[ch] = 1;
+            guest_call(c, ext_cb[ch], (u32)ch, WPAD_DEV_FREESTYLE);   /* Nunchuk plugged in */
+        }
     }
-    if (sampling_cb[0])
-        guest_call(c, sampling_cb[0], 0, 0);
+    for (int ch = 0; ch < 4; ch++)
+        if (sampling_cb[ch] && (g_wii[ch].flags & WF_PRESENT))
+            guest_call(c, sampling_cb[ch], (u32)ch, 0);
 }
 
 HLE(WPADInit) { (void)c; }
@@ -160,18 +192,18 @@ STUB(WUDIsBusy, 0)
 HLE(WPADProbe) {
     s32 chan = (s32)c->r[3];
     u32 type = c->r[4];
-    if (chan != 0) { c->r[3] = (u32)-1; return; }   /* WPAD_ERR_NO_CONTROLLER */
-    if (type) mw32(type, nunchuk() ? WPAD_DEV_FREESTYLE : 0);   /* WPAD_DEV_CORE / FREESTYLE */
+    if (chan < 0 || chan > 3 || !(g_wii[chan].flags & WF_PRESENT)) { c->r[3] = (u32)-1; return; }   /* WPAD_ERR_NO_CONTROLLER */
+    if (type) mw32(type, g_wii[chan].flags & WF_NUNCHUK ? WPAD_DEV_FREESTYLE : 0);   /* WPAD_DEV_CORE / FREESTYLE */
     c->r[3] = 0;
 }
 HLE(WPADSetConnectCallback) {
     s32 ch = (s32)c->r[3] & 3;
     u32 old = connect_cb[ch];
     connect_cb[ch] = c->r[4];
-    if (ch == 0) announced = 0;
+    announced[ch] = 0;
     c->r[3] = old;
 }
-HLE(WPADSetExtensionCallback) { s32 ch = (s32)c->r[3] & 3; u32 old = ext_cb[ch]; ext_cb[ch] = c->r[4]; c->r[3] = old; if (ch == 0) ext_announced = 0; }
+HLE(WPADSetExtensionCallback) { s32 ch = (s32)c->r[3] & 3; u32 old = ext_cb[ch]; ext_cb[ch] = c->r[4]; c->r[3] = old; ext_announced[ch] = 0; }
 HLE(WPADSetSamplingCallback) { s32 ch = (s32)c->r[3] & 3; u32 old = sampling_cb[ch]; sampling_cb[ch] = c->r[4]; c->r[3] = old; }
 HLE(WPADSetDataFormat) { fmt[c->r[3] & 3] = c->r[4]; c->r[3] = 0; }
 /* WPADGetDataFormat: KPAD only computes acceleration and pointer data for formats that carry them */
@@ -218,16 +250,17 @@ HLE(WPADRead) {
     s32 ch = (s32)c->r[3];
     u32 st = c->r[4];
     memset(MEM + st, 0, 0x2A);
-    if (ch != 0) { mw8(st + 0x29, (u8)-1); return; }
-    mw16(st + 0x0, g_pad.buttons | g_wm.buttons | g_ctl.buttons);
-    mw16(st + 0x2, (u16)(s16)(g_pad.acc_x * 100));
-    mw16(st + 0x4, (u16)(s16)(g_pad.acc_y * 100));
-    mw16(st + 0x6, (u16)(s16)(g_pad.acc_z * 100));
-    if (g_pad.ir_valid) {
+    if (ch < 0 || ch > 3 || !(g_wii[ch].flags & WF_PRESENT)) { mw8(st + 0x29, (u8)-1); return; }
+    const WiiFrame *f = &g_wii[ch];
+    mw16(st + 0x0, f->buttons);
+    mw16(st + 0x2, (u16)f->acc[0]);
+    mw16(st + 0x4, (u16)f->acc[1]);
+    mw16(st + 0x6, (u16)f->acc[2]);
+    if (f->flags & WF_IR) {
         /* two sensor-bar dots 360 px apart around the pointed-at position (dots move opposite the pointer);
          * KPAD only accepts dot pairs that put the remote within this game's distance limit (~1 m);
          * the y offset cancels KPAD's correction for the sensor bar sitting below the TV */
-        float cx = 512 - g_pad.ir_x * 225, cy = 486 - g_pad.ir_y * 225;
+        float cx = 512 - f->ir_x * 225, cy = 486 - f->ir_y * 225;
         for (int k = 0; k < 2; k++) {
             u32 o = st + 0x8 + 8 * k;
             mw16(o + 0, (u16)(s16)(cx + (k ? 180 : -180)));
@@ -239,24 +272,17 @@ HLE(WPADRead) {
     if (ENV("RT_PADLOG") && c->lr == 0x8050B6E0) {   /* debug: the game's KPADStatus (read just before) */
         u32 k = st - 1056;
         static int shown; if (!shown++) fprintf(stderr, "pad: game KPADStatus buffer for channel 0 at %08X\n", k);
-        float f[8];
-        for (int i = 0; i < 8; i++) { u32 v = mr32(k + 0xC + 4 * i); memcpy(&f[i], &v, 4); }
+        float fl[8];
+        for (int i = 0; i < 8; i++) { u32 v = mr32(k + 0xC + 4 * i); memcpy(&fl[i], &v, 4); }
         float sx, sy;
         { u32 v = mr32(k + 0x60); memcpy(&sx, &v, 4); v = mr32(k + 0x64); memcpy(&sy, &v, 4); }
         fprintf(stderr, "pad t%llu hold %04X acc %.2f %.2f %.2f pos %.3f %.3f dpd_valid %d dev %d stick %.2f %.2f\n", (unsigned long long)ticks,
-                mr32(k), f[0], f[1], f[2], f[5], f[6], (s8)mr8(k + 0x5E), mr8(k + 0x5C), sx, sy);
+                mr32(k), fl[0], fl[1], fl[2], fl[5], fl[6], (s8)mr8(k + 0x5E), mr8(k + 0x5C), sx, sy);
     }
-    u16 btn = g_pad.buttons | g_wm.buttons | g_ctl.buttons;
-    if (nunchuk()) {
-        if (g_pad.nc_z || g_ctl.nc_z) btn |= 0x2000;   /* WPAD_BUTTON_Z */
-        if (g_pad.nc_c || g_ctl.nc_c) btn |= 0x4000;   /* WPAD_BUTTON_C */
-        float nx = g_pad.nc_x + g_ctl.nc_x, ny = g_pad.nc_y + g_ctl.nc_y;
-        nx = nx < -1 ? -1 : nx > 1 ? 1 : nx;
-        ny = ny < -1 ? -1 : ny > 1 ? 1 : ny;
-        mw16(st + 0x0, btn);
+    if (f->flags & WF_NUNCHUK) {
         mw16(st + 0x2A, 0); mw16(st + 0x2C, 0); mw16(st + 0x2E, 100);   /* Nunchuk at rest, 1 g */
-        mw8(st + 0x30, (u8)(s8)(nx * 100));
-        mw8(st + 0x31, (u8)(s8)(-ny * 100));   /* stick up is +y */
+        mw8(st + 0x30, (u8)f->nc_x);
+        mw8(st + 0x31, (u8)f->nc_y);
         mw8(st + 0x28, WPAD_DEV_FREESTYLE);
     } else
         mw8(st + 0x28, 0);   /* dev: core */

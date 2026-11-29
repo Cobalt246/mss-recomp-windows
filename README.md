@@ -1,11 +1,11 @@
-# Mario Super Sluggers — native Windows and Linux recompilation
+# Mario Super Sluggers — native Windows recompilation
 
-A static recompilation of Mario Super Sluggers (Wii) that runs natively on **Windows** and Linux: the
-game's PowerPC code is translated to C and built together with a host runtime that stands in for the
-Wii hardware and SDK (memory, threads, disc, saves, Wii Remote, GPU, audio).
+A static recompilation of Mario Super Sluggers (Wii) that runs natively on **Windows**: the game's
+PowerPC code is translated to C and built together with a host runtime that stands in for the Wii
+hardware and SDK (memory, threads, disc, saves, Wii Remote, GPU, audio).
 
-This is a fork of [PotatoCannon11/mss-recomp](https://github.com/PotatoCannon11/mss-recomp), which did
-the recompilation and the Linux runtime. This fork adds:
+This is the Windows version of [PotatoCannon11/mss-recomp](https://github.com/PotatoCannon11/mss-recomp),
+which did the recompilation and the original runtime. **On Linux, use that project.** This fork adds:
 
 - **Windows support** (MinGW-w64 + SDL2 + OpenGL), and
 - a **one-step build from your own disc image**: no decompilation project or `symbols.txt` needed.
@@ -33,13 +33,6 @@ Mario Super Sluggers disc image, **USA release (RMBE01)**, as `.wbfs`, `.iso` or
 
 Requirements: Windows 10 (1803) or newer, 64-bit, and a GPU driver with OpenGL 4.4.
 
-## Quick start (Linux)
-
-Install gcc, make, Python 3, SDL2 and the EGL/GL development files from your distribution, then:
-
-    make GAME=path/to/game.wbfs -j8
-    ./build/mss
-
 ## Controls
 
 | Wii Remote | Keyboard / mouse | Gamepad (Xbox, PlayStation, Switch Pro, ...) |
@@ -57,10 +50,8 @@ Gamepads can be plugged in at any time; moving the mouse takes the pointer back 
 With `RT_NUNCHUK=1` a Nunchuk is attached (the game's Remote + Nunchuk style): WASD / left stick =
 stick, Q / LB = Z, E / left-stick click = C.
 
-Real Wii Remotes work on **Linux only** (Bluetooth through the kernel's hid-wiimote driver, picked up
-automatically, Nunchuk included; `RT_NO_WIIMOTE=1` ignores them). Pair once: hold 1+2 and run
-`bluetoothctl` → `scan on` → `connect <address of "Nintendo RVL-CNT-01">`. There is no sensor bar, so
-point with the mouse.
+Real Wii Remotes aren't supported on Windows yet (the original project reads them through a Linux
+driver).
 
 ## Settings
 
@@ -80,15 +71,14 @@ Options are environment variables. On Windows, set them before starting the game
 | `RT_SCALE=N` | internal resolution N × the console's 528 lines (default: follows the window height) |
 | `RT_ASPECT_OFF=1` | stretch the picture instead of adapting the view to the window shape |
 | `RT_NUNCHUK=1` | attach a Nunchuk (see Controls) |
-| `RT_MODS=a.dll;b.dll` | load mods (Linux: `a.so:b.so`) |
+| `RT_MODS=a.dll;b.dll` | load mods |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
 
 Any window shape works and the window can be resized live: the picture fills it with nothing stretched
 or cropped (wider shows more to the sides, taller shows more above and below; the HUD keeps its
 proportions). `RT_ASPECT=21:9` sets the shape for headless runs.
 
-**Saves** are kept in `%APPDATA%\mss-recomp\nand` on Windows and `~/.local/share/mss-recomp/nand` on
-Linux.
+**Saves** are kept in `%APPDATA%\mss-recomp\nand`.
 
 ## How the build works
 
@@ -104,12 +94,12 @@ Linux.
 5. recompiles `main.dol` into `build/gen/*.c`.
 
 Running it again skips whatever is already done, and plain `make` rebuilds after code changes.
-`build/mss` with no arguments plays `build/disc`; `build/mss <main.dol> <extracted disc root>` plays any
-other extracted copy.
+`build\mss.exe` with no arguments plays `build\disc`; `mss.exe <main.dol> <extracted disc root>` plays
+any other extracted copy.
 
 ## Mods
 
-Native mods are C shared libraries (`.dll` on Windows, `.so` on Linux) using `runtime/mod_api.h`. A mod
+Native mods are C DLLs using `runtime/mod_api.h`. A mod
 can hook any recompiled game function by name (run before it, replace it, or call the original and
 post-process), read and write game memory, run code every frame, rewrite the Wii Remote state before
 the game reads it (`on_input`), and draw overlays with OpenGL just before each frame is shown
@@ -117,15 +107,16 @@ the game reads it (`on_input`), and draw overlays with OpenGL just before each f
 
 `make mods` builds the examples into `build/mods`: `rainbow` (tints lit colours through the rainbow),
 `autoswing` (the 2 button does a full swing) and `fpsbar` (a frame-time bar). Load them with `RT_MODS`,
-or drop them in `%APPDATA%\mss-recomp\mods` (Linux: `~/.local/share/mss-recomp/mods`).
+or drop them in `%APPDATA%\mss-recomp\mods`.
 
 ## Known limits
 
 - Only the USA disc (RMBE01) is supported: the function names in `tools/rmbe01_names.txt` are addresses
   in that build.
-- Windows has no real Wii Remote support yet; use mouse, keyboard or a gamepad.
-- Linux-only debugging tools: the host profiler (`RT_HOSTPROF`), data watchpoints (`RT_WATCH`) and the
-  `kill -USR1` thread dump (use `RT_DUMP_AFTER=<seconds>` instead).
+- No real Wii Remote support yet; use mouse, keyboard or a gamepad.
+- A few of the original project's debugging tools are Linux-only: the host profiler (`RT_HOSTPROF`),
+  data watchpoints (`RT_WATCH`) and the `kill -USR1` thread dump (use `RT_DUMP_AFTER=<seconds>`).
+- The code still builds on Linux, but this fork is tested and documented for Windows only.
 - `STATUS.md` is the original project's development log.
 
 ## Source layout
@@ -138,11 +129,10 @@ or drop them in `%APPDATA%\mss-recomp\mods` (Linux: `~/.local/share/mss-recomp/m
 - `runtime/wpad.c`, `window.c` – Wii Remote from host input; window, input and presentation (SDL2)
 - `runtime/gpu.c`, `gfx.c` – GX command stream decoding and the OpenGL renderer
 - `runtime/audio.c` – the DSP's AX audio, mixed in software
-- `runtime/platform.c`, `glapi.c` – the Linux / Windows differences (files, libraries, GL loading)
+- `runtime/platform.c`, `glapi.c` – the Windows-specific pieces (files, libraries, GL loading)
 
 ## Debugging
 
 `RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_PADLOG`, `RT_FPS`, `RT_DUMP_AFTER=<s>` (thread dump),
 `RT_DETERMINISTIC` (virtual time, reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted input,
-see `runtime/wpad.c`), `make EXTRA=-DTRACE` (tracing build), `tools/hang.sh <s>` (guest stack of a
-hang, Linux).
+see `runtime/wpad.c`), `make EXTRA=-DTRACE` (tracing build).

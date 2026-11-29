@@ -77,6 +77,7 @@ void unlock_save_file(const char *path);
 void unlock_memory(void);
 void unlock_nand_root(char *root, size_t n);              /* gecko.c: run the enabled Gecko codes */
 void controls_begin_tick(void);     /* once per retrace, before the players' remotes */
+int controls_in_menu(int ch);       /* that player is outside a match */
 void controls_tick(int pl, int ch, ControlsOut *out);   /* mode 1: player pl's actions for the remote on channel ch */
 /* the game's Wii button icons, which glyphs.c redraws with the bound inputs */
 enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_SHAKE, GI_COUNT };

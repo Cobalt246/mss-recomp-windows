@@ -126,6 +126,7 @@ int input_binding_for(Action a, int style, char *out, int n);
 enum { MODE_OFF, MODE_GAMEPAD, MODE_WIIMOTE, MODE_REAL };   /* 1 our schemes, 2 an emulated remote, 3 a real one */
 int input_player_mode(int pl);
 int input_player_nunchuk(int pl);    /* mode 2: a Nunchuk is plugged in */
+int input_player_flipmenu(int pl);   /* mode 2: the (sideways) d-pad turned back upright in menus */
 int input_player_wiimote(int pl);    /* mode 3: which paired Wii Remote (0-3) */
 int input_player_mouse(int pl);      /* the keyboard and mouse belong to this player */
 float input_value_p(int pl, Action a);

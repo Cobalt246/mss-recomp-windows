@@ -47,7 +47,7 @@ pick the player at the top):
 | Mode | What it is |
 |---|---|
 | **Gamepad** | this port's controls (below): every action bindable, the Nunchuk scheme with batting and pitching sideways; the game's Controls screen can't change it |
-| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii |
+| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. The defaults are laid out for the remote held sideways (d-pad / left stick = its d-pad as you see it, A = 2, X = 1; motions unbound, Nunchuk unplugged); "Flip D-pad on main menu" turns that d-pad back upright in menus outside a match, which read it upright |
 | **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
 
 Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,

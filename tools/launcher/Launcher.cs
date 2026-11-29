@@ -23,7 +23,7 @@ class ActionInfo {
 // one player's controls: mode, device, and their bindings (by action id)
 class PlayerCfg {
     public string Mode = "off", Device = "none";
-    public bool Nunchuk = true;
+    public bool Nunchuk = false, FlipMenu = true;
     public Dictionary<string, List<string>> Binds = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -171,7 +171,7 @@ class Launcher : Form {
     const string WM_GROUP = "Emulated Wii Remote";
     ListView list;
     ComboBox playerBox, modeBox, deviceBox;
-    CheckBox nunchukBox;
+    CheckBox nunchukBox, flipBox;
     Label modeHelp;
     bool filling;
     List<string> padNames = new List<string>();
@@ -278,6 +278,7 @@ class Launcher : Form {
             if (id == "mode") { players[pl].Mode = Array.IndexOf(MODES, v) >= 0 ? v : "gamepad"; continue; }
             if (id == "device") { players[pl].Device = v; continue; }
             if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
+            if (id == "flipmenu") { players[pl].FlipMenu = v != "0"; continue; }
             foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) players[pl].Binds[a.Id] = SplitBindings(v);
         }
     }
@@ -295,6 +296,7 @@ class Launcher : Form {
             sb.AppendLine("mode = " + pc.Mode);
             sb.AppendLine("device = " + pc.Device);
             sb.AppendLine("nunchuk = " + (pc.Nunchuk ? "1" : "0"));
+            sb.AppendLine("flipmenu = " + (pc.FlipMenu ? "1" : "0"));
             string group = null;
             foreach (var a in actions) {
                 if (a.Group != group) { group = a.Group; sb.AppendLine(); sb.AppendLine("# " + group); }
@@ -334,6 +336,8 @@ class Launcher : Form {
         deviceBox.Enabled = pc.Mode != "off";
         nunchukBox.Checked = pc.Nunchuk;
         nunchukBox.Visible = pc.Mode == "wiimote";
+        flipBox.Checked = pc.FlipMenu;
+        flipBox.Visible = pc.Mode == "wiimote";
         modeHelp.Text =
             pc.Mode == "gamepad" ? "Every action bindable; the game's Controls screen stays on the Nunchuk scheme (batting and pitching sideways)." :
             pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator. Pick the scheme (Wii Remote, Nunchuk, sideways) in the game's Controls screen." :
@@ -354,11 +358,14 @@ class Launcher : Form {
         modeBox.Items.AddRange(MODE_LABELS);
         deviceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         nunchukBox = new CheckBox { Text = "Nunchuk plugged in", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        flipBox = new CheckBox { Text = "Flip D-pad on main menu", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        new ToolTip().SetToolTip(flipBox, "The d-pad is bound as the remote is held sideways; menus outside a match read it upright, so it's turned back there.");
         modeHelp = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 6, 3, 6) };
         top.Controls.Add(playerBox, 0, 0);
         top.Controls.Add(modeBox, 1, 0);
         top.Controls.Add(new Label { Text = "Device", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, 0, 1);
         top.Controls.Add(deviceBox, 1, 1);
+        top.Controls.Add(flipBox, 2, 0);
         top.Controls.Add(nunchukBox, 2, 1);
         top.Controls.Add(modeHelp, 0, 2);
         top.SetColumnSpan(modeHelp, 4);
@@ -366,6 +373,7 @@ class Launcher : Form {
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; ShowPlayer(); SaveControls(); };
         deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; SaveControls(); };
         nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
+        flipBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].FlipMenu = flipBox.Checked; SaveControls(); };
         list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
         list.Columns.Add("Action", 300);
         list.Columns.Add("Bound to", 420);

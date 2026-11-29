@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "runtime.h"
+#include "gpu.h"
 #include "names.h"
 
 #define HLE(name) void FN_##name(CPU *c)
@@ -31,7 +32,9 @@ static void scripted_input(void) {
         unsigned long a = strtoul(s, (char **)&s, 10), z = a;
         if (*s == '-') z = strtoul(s + 1, (char **)&s, 10);
         if (*s == ':') s++;
-        int on = ticks >= a && ticks <= z;
+        /* RT_INPUT_FRAMES=1: times are presented frames (as in RT_FRAMES dumps), not retrace ticks */
+        u64 now = ENV("RT_INPUT_FRAMES") ? g_gpu.frames : ticks;
+        int on = now >= a && now <= z;
         for (; *s && *s != ';'; s++) {
             if (*s == '@') {   /* @x,y: point at x,y (-1..1) */
                 float x = strtof(s + 1, (char **)&s), y = 0;
@@ -117,6 +120,8 @@ void wpad_tick(CPU *c) {
     mod_frame();
     watch_tick(ticks);
     scripted_input();
+    if (ENV("RT_STYLE"))   /* debug: force every player's control style (0 upright, 1 sideways) in the Controls table */
+        for (int p = 0; p < 4; p++) mw8(0x8063B7F0u + 3 * p, (u8)atoi(ENV("RT_STYLE")));
     g_pad.acc_x = 0; g_pad.acc_y = g_pad.rest_y; g_pad.acc_z = g_pad.rest_z;
     swing_step();
     wiimote_poll();

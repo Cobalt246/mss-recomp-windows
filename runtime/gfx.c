@@ -15,6 +15,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "runtime.h"
 #include "gpu.h"
 
@@ -1160,6 +1161,22 @@ void gfx_present(int sx, int sy, int sw, int sh) {
         memset(gpu_stat_xf, 0, sizeof gpu_stat_xf);
         t0 = t;
         f0 = g_gpu.frames;
+    }
+    /* RT_SNAP=f1,f2,...[@dir]: write MEM1 and MEM2 to dir/snap_<frame>.bin at those presented frames
+     * (for finding game variables by diffing memory between known states) */
+    if (ENV("RT_SNAP")) {
+        const char *s = ENV("RT_SNAP"), *at = strchr(s, '@');
+        for (const char *p = s; p && *p && p != at; ) {
+            if ((u64)strtoull(p, NULL, 10) == g_gpu.frames) {
+                char path[600];
+                snprintf(path, sizeof path, "%s/snap_%llu.bin", at ? at + 1 : ".", (unsigned long long)g_gpu.frames);
+                FILE *sf = fopen(path, "wb");
+                if (sf) { fwrite(MEM + 0x80000000u, 1, 0x01800000, sf); fwrite(MEM + 0x90000000u, 1, 0x04000000, sf); fclose(sf); }
+                fprintf(stderr, "snap: %s\n", path);
+            }
+            p = strchr(p, ',');
+            if (p) p++;
+        }
     }
     const char *dir = ENV("RT_FRAMES");
     int every = ENV("RT_FRAMES_EVERY") ? atoi(ENV("RT_FRAMES_EVERY")) : 60;

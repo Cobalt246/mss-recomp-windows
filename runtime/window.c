@@ -5,6 +5,8 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #include "runtime.h"
 #include "platform.h"
 #include "gpu.h"
@@ -56,6 +58,7 @@ static int window_init_locked(int w, int h) {
     SDL_GL_SetAttribute_(5, 1);    /* DOUBLEBUFFER */
     u32 flags = 0x2 | 0x20;   /* OPENGL | RESIZABLE */
     if (ENV("RT_FULLSCREEN")) flags |= 0x1001;   /* FULLSCREEN_DESKTOP: the monitor's own resolution and shape */
+    if (ENV("RT_WINDOW_HIDDEN")) flags |= 0x8;   /* testing: a window that is never shown (with RT_WINSHOT) */
     win = SDL_CreateWindow_("Mario Super Sluggers", 0x2FFF0000, 0x2FFF0000, ENV("RT_43") ? 960 : 1280, 720, flags);
     if (!win || !SDL_GL_CreateContext_(win)) { fprintf(stderr, "window: %s\n", SDL_GetError_()); win = NULL; return 0; }
     if (SDL_ShowCursor_) SDL_ShowCursor_(0);   /* over the window the game draws its own pointer */
@@ -124,6 +127,72 @@ void window_poll(void) {
     g_pad.ir_valid = 1;
 }
 
+/* ---------------------------------------------------------------- on-screen messages
+ * A short message in the top-left corner ("Player 1 D-Pad: Sideways"), drawn like the fpsbar mod: each
+ * pixel of a small 5 x 7 font is a scissored glClear on the window framebuffer, so no GL state of the
+ * renderer changes. It stays 1.2 s, then dissolves over 0.6 s (pixels drop out in an ordered pattern:
+ * a clear can't be see-through). Set from any thread. */
+static const struct { char c; unsigned char rows[7]; } FONT[] = {
+    {' ', {0, 0, 0, 0, 0, 0, 0}},
+    {'-', {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}}, {':', {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00}},
+    {'1', {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}}, {'2', {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}},
+    {'3', {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E}}, {'4', {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}},
+    {'D', {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}}, {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
+    {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}}, {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
+    {'a', {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F}}, {'d', {0x01, 0x01, 0x0D, 0x13, 0x11, 0x11, 0x0F}},
+    {'e', {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E}}, {'g', {0x00, 0x00, 0x0F, 0x11, 0x0F, 0x01, 0x0E}},
+    {'h', {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11}}, {'i', {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E}},
+    {'l', {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}}, {'p', {0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10}},
+    {'r', {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10}}, {'s', {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E}},
+    {'t', {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06}}, {'w', {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A}},
+    {'y', {0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E}},
+};
+static char osd_text[64];
+static volatile unsigned osd_seq;
+static volatile double osd_at;
+static double osd_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+void window_osd(const char *text) {
+    snprintf(osd_text, sizeof osd_text, "%s", text);
+    osd_at = osd_now();
+    osd_seq++;
+}
+static void osd_draw(int ww, int wh) {
+    if (!osd_seq) return;
+    double age = osd_now() - osd_at;
+    if (age > 1.8) return;
+    float alpha = age < 1.2 ? 1.0f : (float)((1.8 - age) / 0.6);
+    static const unsigned char BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    char text[64];
+    memcpy(text, osd_text, sizeof text);
+    text[63] = 0;
+    int s = wh / 220 > 2 ? wh / 220 : 2;   /* font pixel size (3 at 720p, 4 at 1080p) */
+    int x0 = 3 * s, top = wh - 3 * s;      /* GL: y up from the bottom */
+    glEnable(GL_SCISSOR_TEST);
+    for (int pass = 0; pass < 2; pass++) {   /* a dark shadow, then the white text */
+        int off = pass ? 0 : (s + 1) / 2 + 1;
+        if (pass) glClearColor(1, 1, 1, 1); else glClearColor(0.05f, 0.05f, 0.1f, 1);
+        int x = x0;
+        for (const char *p = text; *p; p++, x += 6 * s) {
+            const unsigned char *rows = NULL;
+            for (size_t i = 0; i < sizeof FONT / sizeof *FONT; i++) if (FONT[i].c == *p) rows = FONT[i].rows;
+            if (!rows) continue;
+            for (int r = 0; r < 7; r++)
+                for (int c = 0; c < 5; c++) {
+                    if (!(rows[r] >> (4 - c) & 1)) continue;
+                    int cx = (x - x0) / s + c, cy = r;   /* the dissolve: the same pixels drop out of text and shadow */
+                    if (BAYER[cy & 3][cx & 3] >= alpha * 16) continue;
+                    glScissor(x + c * s + off, top - (r + 1) * s - off, s, s);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+        }
+    }
+    glDisable(GL_SCISSOR_TEST);
+}
+
 void window_present(unsigned efb_tex, int sx, int sy, int sw, int sh, int efb_w, int efb_h) {
     if (!win) return;
     static GLuint rfbo;
@@ -145,6 +214,20 @@ void window_present(unsigned efb_tex, int sx, int sy, int sw, int sh, int efb_w,
     extern GPUState g_gpu;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, ww, wh);
+    osd_draw(ww, wh);
     mod_present(g_gpu.frames, ww, wh);
+    const char *shot = ENV("RT_WINSHOT");   /* debugging: RT_WINSHOT=<frame>:<file.ppm> saves the window's picture */
+    if (shot && (unsigned long long)atoll(shot) == g_gpu.frames && strchr(shot, ':')) {
+        unsigned char *px = malloc((size_t)ww * wh * 4);
+        FILE *f = px ? fopen(strchr(shot, ':') + 1, "wb") : NULL;
+        if (f) {
+            glReadPixels(0, 0, ww, wh, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            fprintf(f, "P6\n%d %d\n255\n", ww, wh);
+            for (int y = wh - 1; y >= 0; y--)
+                for (int x = 0; x < ww; x++) fwrite(px + 4 * ((size_t)y * ww + x), 1, 3, f);
+            fclose(f);
+        }
+        free(px);
+    }
     SDL_GL_SwapWindow_(win);
 }

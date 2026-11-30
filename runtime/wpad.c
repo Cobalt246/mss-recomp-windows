@@ -154,7 +154,11 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
         int rot = input_pressed_p(pl, ACT_WM_ROTATE);
         if (rot && !rot_was[pl]) {
             sideways[pl] ^= 1;
-            fprintf(stderr, "input: player %d d-pad %s\n", pl + 1, sideways[pl] ? "sideways" : "upright");
+            char msg[48];
+            snprintf(msg, sizeof msg, "Player %d D-Pad: %s", ch + 1, sideways[pl] ? "Sideways" : "Upright");   /* the game's player (netplay: yours) */
+            fprintf(stderr, "input: %s\n", msg);
+            void window_osd(const char *text);
+            window_osd(msg);
         }
         rot_was[pl] = (u8)rot;
         if (sideways[pl]) {

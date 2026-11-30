@@ -35,6 +35,7 @@
     X(BAT_STEAL_2ND,     "Steal: toward 2nd (hold)",  "Batting")                                    \
     X(BAT_STEAL_3RD,     "Steal: toward 3rd (hold)",  "Batting")                                    \
     X(BAT_STEAL_HOME,    "Steal: toward home (hold)", "Batting")                                    \
+    X(BAT_CHEER,         "Cheer (RBI Chance, as the batter's co-op teammate)", "Batting")         \
     X(PITCH_THROW,       "Pitch (tap: throw, hold: wind up / charge, release: throw)", "Pitching")  \
     X(PITCH_STAR,        "Star pitch (hold with Pitch)", "Pitching")                               \
     X(PITCH_CURVE_LEFT,  "Curve left (after the throw)", "Pitching")                                \

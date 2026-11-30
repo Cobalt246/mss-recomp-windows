@@ -1,8 +1,7 @@
-# Online multiplayer (experimental)
+# Online multiplayer
 
-Status: working on the `netplay-experimental` branch. Two copies on one PC play a session in lockstep
-with identical frames, and player 2's inputs reach the game over the network (they join an exhibition
-match). Not yet tried between two different PCs or over the internet.
+Status: part of the main build. Played between PCs over the internet; sessions of 2-4 players stay in
+sync (also tested on one PC with simulated lag, jitter and packet loss).
 
 ## How to play
 

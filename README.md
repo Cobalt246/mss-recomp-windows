@@ -65,7 +65,7 @@ key, mouse button or controller input; right-click to remove one. They're saved 
 Nothing is bound until you bind it. The game shows its own Wii button icons. The pointer follows the mouse exactly (the Wii's pointer smoothing is
 off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
 
-## Netplay (experimental)
+## Netplay
 
 Play with friends over the internet or a local network from the launcher's **Netplay** tab: one
 player hosts (picks a UDP port, forwarded on their router for internet play), the others join with

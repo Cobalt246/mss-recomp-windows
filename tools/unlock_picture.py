@@ -2,7 +2,7 @@
 
     python tools/unlock_picture.py file1.png file2.png file3.png [--dither]
         writes runtime/unlock_picture.h (+ a preview PNG next to each image); "-" for a file keeps
-        that file's own picture
+        that file's own picture; "image.png@dither" dithers just that one (--dither: all of them)
     python tools/unlock_picture.py --none    no built-in pictures (the files keep their own)
 
 Each image is scaled to fill 256 x 256 (centred, the overflow cropped) and matched to the game's 16
@@ -77,14 +77,17 @@ def main():
         if path == '-':
             lines.append('#define UNLOCK_PICTURE_FILE%d 0   /* none: the file keeps its own */' % n)
             continue
-        idx = convert(path, dither)
+        one = path.endswith('@dither')
+        if one:
+            path = path[:-len('@dither')]
+        idx = convert(path, dither or one)
         data = bytearray()
         for by in range(0, H, 8):
             for bx in range(0, W, 8):
                 for y in range(8):
                     for x in range(0, 8, 2):
                         data.append(idx[by + y][bx + x] << 4 | idx[by + y][bx + x + 1])
-        lines.append('#define UNLOCK_PICTURE_FILE%d 1   /* from %s */' % (n, os.path.basename(path)))
+        lines.append('#define UNLOCK_PICTURE_FILE%d 1   /* from %s%s */' % (n, os.path.basename(path), ', dithered' if dither or one else ''))
         lines.append('static const unsigned char UNLOCK_PICTURE_FILE%d_PIXELS[0x8000] = {' % n)
         for i in range(0, len(data), 32):
             lines.append('    ' + ','.join('0x%02X' % b for b in data[i:i + 32]) + ',')

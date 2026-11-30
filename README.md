@@ -26,7 +26,9 @@ Requirements: Windows 10 (version 1803) or newer, 64-bit, a graphics driver with
    If Windows shows "Windows protected your PC" (it does for downloaded `.bat` files), click
    **More info** → **Run anyway**. A window opens and does everything:
    - The first time, it installs the compiler it needs (MSYS2, about 1 GB) using Windows' own `winget`.
-     If Windows asks for permission, say yes.
+     If Windows asks for permission, say yes. If `winget` itself is missing (some older or trimmed-down
+     Windows installs), the builder offers to install it (Microsoft's "App Installer") or opens its
+     Microsoft Store page.
    - It checks that your disc is the USA version, then extracts it and builds the game. This takes a
      few minutes.
    - It says **Done!** when it has finished.
@@ -127,7 +129,7 @@ proportions). `RT_ASPECT=21:9` sets the shape for headless runs.
 
 ## How the build works
 
-`build-windows.bat` (`tools/build-windows.ps1`) installs MSYS2 with `winget` if it's missing, adds the
+`build-windows.bat` (`tools/build-windows.ps1`) installs MSYS2 with `winget` if it's missing (and winget itself, after asking, if that's missing), adds the
 MSYS2 packages for GCC, make, SDL2 and Python, then runs the one-step build in `tools/setup.py`:
 
 1. extracts the disc to `build\disc` with [decomp-toolkit](https://github.com/encounter/decomp-toolkit)

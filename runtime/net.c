@@ -553,7 +553,8 @@ static void join_session(const char *hostport) {
             send_to(&addr_of[0], &he, sizeof he, T_HELLO);
             last = t;
         }
-        if (!welcomed && t - began > 30000000000ll) fatal("the host didn't answer in 30 seconds. Check that the host pressed Host first, that you typed the host's public "
+        /* the host's game can take a while to start on some PCs: up to a minute */
+        if (!welcomed && t - began > 60000000000ll) fatal("the host didn't answer in 60 seconds. Check that the host pressed Host first, that you typed the host's public "
                                                                  "address (or its local address on the same network) and port, and that the host's router forwards "
                                                                  "that UDP port to the host's PC. Some internet providers share one public address between "
                                                                  "customers, which makes port forwarding impossible: then use a virtual LAN such as Tailscale or ZeroTier.");
@@ -635,6 +636,10 @@ int net_init(const char *dol_path) {
     atexit(say_bye);
     pthread_t th;
     pthread_create(&th, NULL, net_thread, NULL);
+    if (ENV("RT_NET_TEST_SLOWBOOT")) {   /* testing: this PC's game starts that many seconds late */
+        fprintf(stderr, "netplay: (test) starting %s s late\n", ENV("RT_NET_TEST_SLOWBOOT"));
+        sleep_ms(atoi(ENV("RT_NET_TEST_SLOWBOOT")) * 1000);
+    }
     return 1;
 }
 
@@ -753,6 +758,13 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
     send_inputs();
     long long began = mono_ns(), last_send = began;
     int stalled = 0;
+    /* until everybody's game is running (their first own frame is here), wait up to a minute: the game
+     * takes a while to start on some PCs; after that, 20 seconds without frames is a lost connection */
+    static int all_running;
+    if (!all_running) {
+        all_running = 1;
+        for (int s = 0; s < players; s++) if (have[s] <= (u32)delay + 1) all_running = 0;
+    }
     for (;;) {
         int missing = 0;
         for (int s = 0; s < players; s++) if (have[s] <= t) missing = 1;
@@ -765,7 +777,8 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
         long long now = mono_ns();
         if (now - last_send > 3000000ll) { waiting_at = t; send_inputs(); last_send = now; }
         if (!stalled && now - began > 500000000ll) { stalled = 1; fprintf(stderr, "netplay: waiting for the other players...\n"); }
-        if (now - began > 20000000000ll) fatal("lost the connection to the other players.");
+        if (all_running && now - began > 20000000000ll) fatal("lost the connection to the other players.");
+        if (!all_running && now - began > 60000000000ll) fatal("the other players' games didn't start within 60 seconds.");
     }
     waiting_at = 0;
     long long waited = mono_ns() - began;

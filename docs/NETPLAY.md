@@ -15,7 +15,9 @@ In the launcher's **Netplay** tab:
 
 The game starts on every machine once everybody has joined. Player 1 is the host, the others are
 players 2-4 in the order they joined; in the game they are remotes 2-4 (e.g. "Press A to participate").
-The launcher's **Cancel** stops waiting.
+The launcher's **Cancel** stops waiting. The game takes a while to start on some PCs, so a player
+waits up to a minute for the host to answer, and once the session is set up, up to a minute for the
+others' games to start. During play, 20 seconds without input from someone ends the session.
 
 Without the launcher: `RT_NET_HOST=7700 [RT_NET_PLAYERS=2..4] mss.exe` / `RT_NET_JOIN=host:7700 mss.exe`,
 `RT_NET_DELAY=n` fixes the input delay, `RT_NETLOG=1` logs the session.

@@ -174,7 +174,65 @@ static void send_to(const struct sockaddr_in *a, void *pkt, int len, int type) {
     sendto(sock, (const char *)pkt, len, 0, (const struct sockaddr *)a, sizeof *a);
 }
 /* the next packet, if any: its length (0: none), sender address in *from */
+static int recv_raw(void *buf, int cap, struct sockaddr_in *from, int wait_ms);
+/* testing: a bad connection, on the receiving side. RT_NET_LAG=<ms> one way, RT_NET_JITTER=<ms> random
+ * extra (packets can arrive out of order), RT_NET_LOSS=<percent> dropped */
+typedef struct { long long at; int n; struct sockaddr_in from; u8 data[1500]; } Lagged;
+static Lagged lagq[256];
+static int lagn;
 static int recv_pkt(void *buf, int cap, struct sockaddr_in *from, int wait_ms) {
+    static int lag = -1, jitter, loss;
+    static u32 seed = 12345;
+    if (lag < 0) {
+        lag = ENV("RT_NET_LAG") ? atoi(ENV("RT_NET_LAG")) : 0;
+        jitter = ENV("RT_NET_JITTER") ? atoi(ENV("RT_NET_JITTER")) : 0;
+        loss = ENV("RT_NET_LOSS") ? atoi(ENV("RT_NET_LOSS")) : 0;
+    }
+    if (!lag && !jitter && !loss) return recv_raw(buf, cap, from, wait_ms);
+    long long end = mono_ns() + (long long)wait_ms * 1000000;
+    for (;;) {
+        Lagged in;
+        while (lagn < 256 && (in.n = recv_raw(in.data, sizeof in.data, &in.from, 0)) > 0) {
+            seed = seed * 1103515245u + 12345u;
+            if ((int)((seed >> 16) % 100) < loss) continue;
+            seed = seed * 1103515245u + 12345u;
+            in.at = mono_ns() + (long long)(lag + (jitter ? (int)((seed >> 16) % (u32)(jitter + 1)) : 0)) * 1000000;
+            lagq[lagn++] = in;
+        }
+        long long now = mono_ns(), next = end;
+        int best = -1;
+        for (int i = 0; i < lagn; i++) {
+            if (lagq[i].at <= now && (best < 0 || lagq[i].at < lagq[best].at)) best = i;
+            if (lagq[i].at < next) next = lagq[i].at;
+        }
+        if (best >= 0) {
+            int n = lagq[best].n < cap ? lagq[best].n : cap;
+            memcpy(buf, lagq[best].data, n);
+            *from = lagq[best].from;
+            lagq[best] = lagq[--lagn];
+            return n;
+        }
+        if (now >= end) return 0;
+        int ms = (int)((next - now) / 1000000) + 1;
+        recv_raw(NULL, 0, NULL, -ms);   /* wait for a packet or the next due one */
+    }
+}
+static int recv_raw(void *buf, int cap, struct sockaddr_in *from, int wait_ms) {
+    if (wait_ms < 0) {   /* only wait until the socket has something */
+        fd_set rs;
+        FD_ZERO(&rs);
+        FD_SET(sock, &rs);
+        struct timeval tv = {-wait_ms / 1000, (-wait_ms % 1000) * 1000};
+        select((int)sock + 1, &rs, NULL, NULL, &tv);
+        return 0;
+    }
+    if (wait_ms == 0) {   /* nothing waiting: don't block */
+        fd_set rs;
+        FD_ZERO(&rs);
+        FD_SET(sock, &rs);
+        struct timeval tv = {0, 0};
+        if (select((int)sock + 1, &rs, NULL, NULL, &tv) <= 0) return 0;
+    }
     if (wait_ms > 0) {
         fd_set rs;
         FD_ZERO(&rs);

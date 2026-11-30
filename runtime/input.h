@@ -123,7 +123,7 @@ int input_binding_for(Action a, int style, char *out, int n);
 
 /* players 1-4 (index 0-3): each has a control mode, a device and their own bindings ([Player n] in
  * controls.ini). In netplay every machine uses its player 1 settings for its own remote. */
-enum { MODE_OFF, MODE_GAMEPAD, MODE_WIIMOTE, MODE_REAL };   /* 1 our schemes, 2 an emulated remote, 3 a real one */
+enum { MODE_OFF, MODE_GAMEPAD, MODE_WIIMOTE, MODE_REAL };   /* 1 context sensitive (our schemes), 2 an emulated remote, 3 a real one */
 int input_player_mode(int pl);
 int input_player_nunchuk(int pl);    /* mode 2: a Nunchuk is plugged in */
 int input_player_flipmenu(int pl);   /* mode 2: the (sideways) d-pad turned back upright in menus */

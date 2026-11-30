@@ -207,6 +207,16 @@ int controls_in_menu(int ch) { return part_of(ch & 3) == P_MENU; }
 /* once per retrace, before the players' remotes are built */
 void controls_begin_tick(void) {
     now++;
+    if (ENV("RT_CUTLOG")) {   /* debug: how long since each kind of code last asked about player 1 */
+        static u64 last;
+        if (now - last >= 30) {
+            last = now;
+            fprintf(stderr, "cut: frame %llu bat %llu pitch %llu field %llu run %llu match %llu\n", (unsigned long long)g_gpu.frames,
+                    (unsigned long long)(seen[0][P_BAT] ? now - seen[0][P_BAT] : 0), (unsigned long long)(seen[0][P_PITCH] ? now - seen[0][P_PITCH] : 0),
+                    (unsigned long long)(seen[0][P_FIELD] ? now - seen[0][P_FIELD] : 0), (unsigned long long)(seen[0][P_RUN] ? now - seen[0][P_RUN] : 0),
+                    (unsigned long long)(seen_match[0] ? now - seen_match[0] : 0));
+        }
+    }
     if (!controls_own()) return;
     /* the mode 1 players' style setting stays upright (the Controls screen can't change it): only this
      * file picks their schemes */
@@ -333,22 +343,6 @@ int controls_nunchuk(void) { return controls_own(); }   /* a Nunchuk is always a
 int controls_glyph_actions(int icon, int out[4]) {
     int p = controls_own() ? part() : P_MENU, n = 0;
 #define ONE(a) (out[0] = ACT_##a, 1)
-    if (input_player_mode(0) == MODE_WIIMOTE) {   /* mode 2: each icon is its own button */
-        switch (icon) {
-        case GI_A: return ONE(WM_A);
-        case GI_B: return ONE(WM_B);
-        case GI_1: return ONE(WM_1);
-        case GI_2: return ONE(WM_2);
-        case GI_PLUS: return ONE(WM_PLUS);
-        case GI_MINUS: return ONE(WM_MINUS);
-        case GI_HOME: return ONE(WM_HOME);
-        case GI_C: return ONE(NC_C);
-        case GI_Z: return ONE(NC_Z);
-        case GI_SHAKE: return ONE(WM_SHAKE);
-        case GI_DPAD: out[0] = ACT_WM_UP; out[1] = ACT_WM_DOWN; out[2] = ACT_WM_LEFT; out[3] = ACT_WM_RIGHT; return 4;
-        }
-        return 0;
-    }
     switch (icon) {
     case GI_A: n = p == P_MENU ? ONE(MENU_CONFIRM) : p == P_FIELD ? ONE(FIELD_JUMP) : p == P_RUN ? ONE(RUN_ADVANCE) : 0; break;
     case GI_B: n = p == P_MENU ? ONE(MENU_BACK) : p == P_FIELD ? ONE(FIELD_ATTACK) : p == P_RUN ? ONE(RUN_RETURN) : 0; break;

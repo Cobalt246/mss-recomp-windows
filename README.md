@@ -46,13 +46,13 @@ pick the player at the top):
 
 | Mode | What it is |
 |---|---|
-| **Gamepad** | this port's controls (below): every action bindable, the Nunchuk scheme with batting and pitching sideways; the game's Controls screen can't change it |
-| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. The defaults are laid out for the remote held sideways (d-pad / left stick = its d-pad as you see it, A = 2, X = 1; motions unbound, Nunchuk unplugged); "Flip D-pad on main menu" turns that d-pad back upright in menus outside a match, which read it upright |
+| **Context Sensitive** | this port's controls (below): every action bindable, the Nunchuk scheme with batting and pitching sideways; the game's Controls screen can't change it |
+| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. The defaults are laid out for the remote held sideways (d-pad / left stick = its d-pad as you see it, A = 2, X = 1; motions unbound, Nunchuk unplugged); "Flip D-pad in menus" turns that d-pad back upright in menus (outside a match, and the pause menu), which read it upright; the game shows its own Wii button icons |
 | **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
 
 Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,
 controller 1-4 (in the order Windows lists them; the launcher shows their names) or Wii Remote 1-4.
-Player 1 starts as Gamepad on any device; the others are off until set up. In netplay everybody plays
+Player 1 starts as Context Sensitive on any device; the others are off until set up. In netplay everybody plays
 with their own Player 1 settings.
 
 Every action in the game has its own binding, and any key, mouse button or controller input can be
@@ -80,7 +80,7 @@ B = back, return runners; Square / X = dash, bunt; Triangle / Y = star swing / p
 move; right stick = pointer; keyboard: Space, arrows, WASD, Z, ...). The pointer follows the mouse
 exactly (the Wii's pointer smoothing is off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
 
-**Button icons:** the game's Wii Remote button icons (in menus, hints and the control guides) are
+**Button icons** (Context Sensitive players): the game's Wii Remote button icons (in menus, hints and the control guides) are
 redrawn with your own controls: the icon for "A" in a menu shows your Confirm binding, the "2" while
 batting shows your Swing binding, and so on. They follow the device you're using: Xbox letters,
 PlayStation shapes, Nintendo letters, or keyboard keys and mouse buttons. The launcher's Game tab can fix
@@ -89,7 +89,7 @@ one style, or bring back the game's own Wii Remote icons.
 How it works: the game itself only understands a Wii Remote, in three styles. The runtime plays it
 with the Nunchuk style everywhere (so fielders and runners are yours and Toy Field works) and switches
 to the sideways style for batting and pitching (tap / hold swings and pitches), feeding the game only
-the inputs of the style in use; for Gamepad players the in-game Controls screen has no effect.
+the inputs of the style in use; for Context Sensitive players the in-game Controls screen has no effect.
 `RT_CONTROLS=wii` turns this off and gives the game's own styles, as on a Wii.
 
 ## Settings
@@ -174,7 +174,7 @@ run `build-windows.bat` again.
 
 - Only the USA disc (RMBE01) is supported: the function names in `tools/rmbe01_names.txt` are addresses
   in that build.
-- No real Wii Remote support yet; use mouse, keyboard or a gamepad.
+- Real Wii Remotes (control mode 3): no speaker sounds, no Wii MotionPlus.
 - A few of the original project's debugging tools are Linux-only: the host profiler (`RT_HOSTPROF`),
   data watchpoints (`RT_WATCH`) and the `kill -USR1` thread dump (use `RT_DUMP_AFTER=<seconds>`).
 - The code still builds on Linux, but this fork is tested and documented for Windows only.

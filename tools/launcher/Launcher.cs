@@ -155,6 +155,208 @@ class CaptureDialog : Form {
     }
 }
 
+// A save file's picture (the drawing shown next to it on the file select screen): oekaki_0-2 in the
+// save's data folder, one per file. 0x60-byte header, the drawing palette (16 x RGB565) at 0x40, a 256 x 256
+// 4-bit image in the GameCube / Wii C4 layout (8 x 8 tiles, two pixels a byte) at 0x60, then the sum of
+// every big-endian 32-bit word before it, then zeros to 0x8080.
+static class Picture {
+    public const int W = 256, H = 256, SIZE = 0x8080;
+    static readonly ushort[] PAL = { 0x0020, 0x8C71, 0xEDF1, 0x6960, 0xB020, 0xDB21, 0xE700, 0x1CA0,
+                                     0x12E0, 0x35B1, 0x051B, 0x0234, 0x286E, 0x894F, 0xE435, 0xEF7E };
+    public static Color Pal(int i) {
+        int v = PAL[i];
+        return Color.FromArgb((v >> 11 & 31) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31);
+    }
+
+    // the image scaled to fill 256 x 256 (centred, the overflow cropped), in the 16 drawing colours;
+    // idx: palette index per pixel
+    public static Bitmap Convert(Image src, bool dither, out byte[] idx) {
+        var bmp = new Bitmap(W, H);
+        using (var g = Graphics.FromImage(bmp)) {
+            g.Clear(Color.White);   // transparent parts: white (the blank drawing)
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            float s = Math.Max((float)W / src.Width, (float)H / src.Height);
+            float w = src.Width * s, h = src.Height * s;
+            g.DrawImage(src, (W - w) / 2, (H - h) / 2, w, h);
+        }
+        var err = new float[W * H * 3];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                Color c = bmp.GetPixel(x, y);
+                err[(y * W + x) * 3] = c.R; err[(y * W + x) * 3 + 1] = c.G; err[(y * W + x) * 3 + 2] = c.B;
+            }
+        idx = new byte[W * H];
+        var outb = new Bitmap(W, H);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int o = (y * W + x) * 3;
+                float r = err[o], gg = err[o + 1], b = err[o + 2];
+                int best = 0;
+                float bd = float.MaxValue;
+                for (int i = 0; i < 16; i++) {
+                    Color p = Pal(i);
+                    float dr = r - p.R, dg = gg - p.G, db = b - p.B;
+                    float d = dr * dr * 0.3f + dg * dg * 0.59f + db * db * 0.11f;
+                    if (d < bd) { bd = d; best = i; }
+                }
+                idx[y * W + x] = (byte)best;
+                Color q = Pal(best);
+                outb.SetPixel(x, y, q);
+                if (!dither) continue;
+                float[] e = { r - q.R, gg - q.G, b - q.B };   // Floyd-Steinberg
+                for (int k = 0; k < 3; k++) {
+                    if (x + 1 < W) err[o + 3 + k] += e[k] * 7 / 16;
+                    if (y + 1 < H) {
+                        int dn = o + W * 3;
+                        if (x > 0) err[dn - 3 + k] += e[k] * 3 / 16;
+                        err[dn + k] += e[k] * 5 / 16;
+                        if (x + 1 < W) err[dn + 3 + k] += e[k] * 1 / 16;
+                    }
+                }
+            }
+        bmp.Dispose();
+        return outb;
+    }
+
+    public static byte[] Encode(byte[] idx) {
+        var d = new byte[SIZE];
+        byte[] head = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60, 0x00, 0x00, 0x00, 0x40, 0x01, 0x00, 0x01, 0x00,
+                        0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x10, 0x01, 0x00 };
+        Array.Copy(head, d, head.Length);
+        for (int i = 0; i < 16; i++) { d[0x40 + 2 * i] = (byte)(PAL[i] >> 8); d[0x41 + 2 * i] = (byte)PAL[i]; }
+        int p = 0x60;
+        for (int by = 0; by < H; by += 8)
+            for (int bx = 0; bx < W; bx += 8)
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 8; x += 2)
+                        d[p++] = (byte)(idx[(by + y) * W + bx + x] << 4 | idx[(by + y) * W + bx + x + 1]);
+        uint sum = 0;
+        for (int i = 0; i < 0x8060; i += 4) sum += (uint)(d[i] << 24 | d[i + 1] << 16 | d[i + 2] << 8 | d[i + 3]);
+        d[0x8060] = (byte)(sum >> 24); d[0x8061] = (byte)(sum >> 16); d[0x8062] = (byte)(sum >> 8); d[0x8063] = (byte)sum;
+        return d;
+    }
+
+    // what a picture file holds now (null if it isn't one)
+    public static Bitmap Decode(byte[] d) {
+        if (d.Length < 0x8060 || d[7] != 0x60) return null;
+        var pal = new Color[16];
+        for (int i = 0; i < 16; i++) {
+            int v = d[0x40 + 2 * i] << 8 | d[0x41 + 2 * i];
+            pal[i] = Color.FromArgb((v >> 11 & 31) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31);
+        }
+        var bmp = new Bitmap(W, H);
+        int p = 0x60;
+        for (int by = 0; by < H; by += 8)
+            for (int bx = 0; bx < W; bx += 8)
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 8; x += 2) {
+                        byte b = d[p++];
+                        bmp.SetPixel(bx + x, by + y, pal[b >> 4]);
+                        bmp.SetPixel(bx + x + 1, by + y, pal[b & 15]);
+                    }
+        return bmp;
+    }
+}
+
+// "Save file picture...": pick a save (yours or the "Unlock everything" one) and a file, choose an image
+class PictureDialog : Form {
+    readonly string data;
+    ComboBox saveBox, slotBox;
+    CheckBox dither;
+    PictureBox now, next;
+    Label status;
+    Image source;
+    byte[] idx;
+
+    public PictureDialog(string data) {
+        this.data = data;
+        Text = "Save file picture";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        StartPosition = FormStartPosition.CenterParent;
+        MaximizeBox = MinimizeBox = false;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Padding = new Padding(10) };
+        saveBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 256 };
+        saveBox.Items.AddRange(new object[] { "Your save", "The \"Unlock everything\" save" });
+        slotBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 256 };
+        slotBox.Items.AddRange(new object[] { "File 1", "File 2", "File 3" });
+        dither = new CheckBox { Text = "Dither (smoother for photos)", AutoSize = true };
+        now = new PictureBox { Width = 256, Height = 256, BorderStyle = BorderStyle.FixedSingle };
+        next = new PictureBox { Width = 256, Height = 256, BorderStyle = BorderStyle.FixedSingle };
+        var choose = new Button { Text = "Choose image...", AutoSize = true };
+        var apply = new Button { Text = "Use this picture", AutoSize = true };
+        var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
+        status = new Label { AutoSize = true, MaximumSize = new Size(530, 0) };
+        t.Controls.Add(saveBox, 0, 0);
+        t.Controls.Add(slotBox, 1, 0);
+        t.Controls.Add(new Label { Text = "Now", AutoSize = true }, 0, 1);
+        t.Controls.Add(new Label { Text = "New (the game's 16 drawing colours)", AutoSize = true }, 1, 1);
+        t.Controls.Add(now, 0, 2);
+        t.Controls.Add(next, 1, 2);
+        var row = new FlowLayoutPanel { AutoSize = true };
+        row.Controls.AddRange(new Control[] { choose, dither, apply, close });
+        t.Controls.Add(row, 0, 3);
+        t.SetColumnSpan(row, 2);
+        t.Controls.Add(status, 0, 4);
+        t.SetColumnSpan(status, 2);
+        Controls.Add(t);
+        CancelButton = close;
+        saveBox.SelectedIndex = Directory.Exists(Path.Combine(data, "nand-unlocked")) ? 1 : 0;
+        slotBox.SelectedIndex = 0;
+        saveBox.SelectedIndexChanged += (s, e) => ShowNow();
+        slotBox.SelectedIndexChanged += (s, e) => ShowNow();
+        dither.CheckedChanged += (s, e) => Preview();
+        choose.Click += (s, e) => {
+            using (var o = new OpenFileDialog { Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files (*.*)|*.*" }) {
+                if (o.ShowDialog(this) != DialogResult.OK) return;
+                try { source = Image.FromFile(o.FileName); } catch (Exception ex) { status.Text = "Couldn't open that image: " + ex.Message; return; }
+                Preview();
+            }
+        };
+        apply.Click += (s, e) => Apply();
+        ShowNow();
+    }
+
+    string FilePath() {
+        return Path.Combine(data, saveBox.SelectedIndex == 1 ? "nand-unlocked" : "nand", "title", "00010000", "524d4245", "data",
+                            "oekaki_" + slotBox.SelectedIndex);
+    }
+
+    void ShowNow() {
+        string f = FilePath();
+        now.Image = null;
+        if (saveBox.SelectedIndex == 1 && !Directory.Exists(Path.Combine(data, "nand-unlocked"))) {
+            status.Text = "There's no \"Unlock everything\" save yet: play once with that option on first.";
+            return;
+        }
+        if (!File.Exists(f)) { status.Text = "This file has no picture yet (make the save file in the game first)."; return; }
+        try { now.Image = Picture.Decode(File.ReadAllBytes(f)); status.Text = ""; } catch (Exception ex) { status.Text = ex.Message; }
+    }
+
+    void Preview() {
+        if (source == null) return;
+        next.Image = Picture.Convert(source, dither.Checked, out idx);
+    }
+
+    void Apply() {
+        if (idx == null) { status.Text = "Choose an image first."; return; }
+        string f = FilePath();
+        if (!File.Exists(f)) { ShowNow(); return; }
+        try {
+            // the picture before, outside the save folder (the game and netplay see everything in there)
+            string bak = Path.Combine(data, "picture-backups");
+            Directory.CreateDirectory(bak);
+            bak = Path.Combine(bak, (saveBox.SelectedIndex == 1 ? "unlocked-" : "") + "file" + (slotBox.SelectedIndex + 1) + "-" +
+                                    DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".oekaki");
+            File.Copy(f, bak, true);
+            File.WriteAllBytes(f, Picture.Encode(idx));
+            ShowNow();
+            status.Text = "Done. The old picture is saved in " + bak + " (copy it back over " + Path.GetFileName(f) + " to undo).";
+        } catch (Exception ex) { status.Text = "Couldn't write the picture: " + ex.Message; }
+    }
+}
+
 class Launcher : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
@@ -505,7 +707,9 @@ class Launcher : Form {
         log.Click += (s, e) => { string f = Path.Combine(data, "mss.log"); if (File.Exists(f)) Process.Start("notepad.exe", "\"" + f + "\""); };
         var textures = new Button { Text = "Open textures folder", AutoSize = true };
         textures.Click += (s, e) => OpenFolder(Path.Combine(data, "textures"));
-        folders.Controls.AddRange(new Control[] { saves, mods, textures, log });
+        var picture = new Button { Text = "Save file picture...", AutoSize = true };
+        picture.Click += (s, e) => { using (var d = new PictureDialog(data)) d.ShowDialog(this); };
+        folders.Controls.AddRange(new Control[] { saves, picture, mods, textures, log });
         p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, texPacks, texDump, rumble, unlockAll, showLog, folders });
         page.Controls.Add(p);
         return page;
@@ -824,6 +1028,12 @@ class Launcher : Form {
         try { SetProcessDPIAware(); } catch (Exception) { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length >= 3 && args[0] == "--picture") {   // for testing: --picture image.png oekaki_out [dither]
+            byte[] idx;
+            using (var img = Image.FromFile(args[1])) Picture.Convert(img, args.Length > 3, out idx).Save(args[2] + ".png");
+            File.WriteAllBytes(args[2], Picture.Encode(idx));
+            return;
+        }
         var f = new Launcher();
         if (args.Length == 2 && args[0] == "--screenshot") {   // for checking the layout: render each tab to a PNG
             f.Show();

@@ -15,64 +15,9 @@ static const struct { const char *id, *label, *group; } ACT[ACT_COUNT] = {
 };
 const char *input_action_id(Action a) { return ACT[a].id; }
 
-/* default bindings (placeholders until the real defaults are settled from play-testing) */
+/* default bindings */
 static const char *DEFAULTS[ACT_COUNT] = {
-    [ACT_MENU_CONFIRM] = "pad:a, key:Space, mouse:left",
-    [ACT_MENU_BACK] = "pad:b, key:Backspace, mouse:right",
-    [ACT_MENU_UP] = "pad:up, pad:ly-, key:Up",
-    [ACT_MENU_DOWN] = "pad:down, pad:ly+, key:Down",
-    [ACT_MENU_LEFT] = "pad:left, pad:lx-, key:Left",
-    [ACT_MENU_RIGHT] = "pad:right, pad:lx+, key:Right",
-    [ACT_MENU_STAR] = "pad:y, key:1",
-    [ACT_MENU_ABILITY] = "pad:x, key:2",
-    [ACT_POINTER_UP] = "pad:ry-",
-    [ACT_POINTER_DOWN] = "pad:ry+",
-    [ACT_POINTER_LEFT] = "pad:rx-",
-    [ACT_POINTER_RIGHT] = "pad:rx+",
-    [ACT_PAUSE] = "pad:start, key:Return",
-    [ACT_MINUS] = "pad:back, key:Tab",
-    [ACT_HOME] = "pad:guide, key:H",
-    [ACT_BAT_SWING] = "pad:a, key:Space",
-    [ACT_BAT_BUNT] = "pad:x, key:B",
-    [ACT_BAT_STAR] = "pad:y, key:S",
-    [ACT_BAT_LEFT] = "pad:left, pad:lx-, key:Left",
-    [ACT_BAT_RIGHT] = "pad:right, pad:lx+, key:Right",
-    [ACT_BAT_CENTER] = "pad:down, pad:ly+, key:Down",
-    [ACT_BAT_STEAL] = "pad:x, key:B",
-    [ACT_BAT_STEAL_2ND] = "pad:up, pad:ly-, key:Up",
-    [ACT_BAT_STEAL_3RD] = "pad:left, pad:lx-, key:Left",
-    [ACT_BAT_STEAL_HOME] = "pad:down, pad:ly+, key:Down",
-    [ACT_BAT_CHEER] = "pad:rb, key:C",
-    [ACT_PITCH_THROW] = "pad:a, key:Space",
-    [ACT_PITCH_STAR] = "pad:y, key:S",
-    [ACT_PITCH_CURVE_LEFT] = "pad:left, pad:lx-, key:Left",
-    [ACT_PITCH_CURVE_RIGHT] = "pad:right, pad:lx+, key:Right",
-    [ACT_PITCH_CHANGEUP] = "pad:up, pad:ly-, key:Up",
-    [ACT_PITCH_LEFT] = "pad:left, pad:lx-, key:Left",
-    [ACT_PITCH_RIGHT] = "pad:right, pad:lx+, key:Right",
-    [ACT_PITCH_CENTER] = "pad:down, pad:ly+, key:Down",
-    [ACT_FIELD_UP] = "pad:ly-, pad:up, key:Up, key:W",
-    [ACT_FIELD_DOWN] = "pad:ly+, pad:down, key:Down, key:S",
-    [ACT_FIELD_LEFT] = "pad:lx-, pad:left, key:Left, key:A",
-    [ACT_FIELD_RIGHT] = "pad:lx+, pad:right, key:Right, key:D",
-    [ACT_FIELD_THROW] = "pad:a, key:Space",
-    [ACT_FIELD_DASH] = "pad:x, key:Z",
-    [ACT_FIELD_JUMP] = "pad:y, key:J",
-    [ACT_FIELD_ATTACK] = "pad:b, key:K",
-    [ACT_FIELD_SWAP] = "pad:lb, key:Q",
-    [ACT_RUN_ADVANCE] = "pad:a, key:Space",
-    [ACT_RUN_RETURN] = "pad:b, key:Backspace",
-    [ACT_RUN_DASH] = "pad:x, key:Z",
-    [ACT_RUN_UP] = "pad:ly-, pad:up, key:Up, key:W",
-    [ACT_RUN_DOWN] = "pad:ly+, pad:down, key:Down, key:S",
-    [ACT_RUN_LEFT] = "pad:lx-, pad:left, key:Left, key:A",
-    [ACT_RUN_RIGHT] = "pad:lx+, pad:right, key:Right, key:D",
-    [ACT_ITEM_AIM_UP] = "pad:ly-",
-    [ACT_ITEM_AIM_DOWN] = "pad:ly+",
-    [ACT_ITEM_AIM_LEFT] = "pad:lx-",
-    [ACT_ITEM_AIM_RIGHT] = "pad:lx+",
-    [ACT_ITEM_FIRE] = "pad:lb, key:F",   /* Z on the Nunchuk */
-    /* mode 2: a Wii Remote held sideways (d-pad under the left thumb, 1 and 2 under the right), as most
+    /* a Wii Remote held sideways (d-pad under the left thumb, 1 and 2 under the right), as most
      * people play this game; the d-pad / left stick as the player sees them: up = the remote's Right,
      * down = Left, left = Up, right = Down. Motions and tilt unbound (the sideways scheme doesn't use them);
      * the right stick / mouse point. Nunchuk: C / Z on LB / LT, its stick on the keyboard (unplugged by default). */
@@ -107,20 +52,20 @@ typedef struct { u8 kind, index; s8 dir; u8 hat; } Binding;   /* dir: +1 / -1 ha
 #define NPL 4
 static Binding binds[NPL][ACT_COUNT][MAXB];
 static int nbinds[NPL][ACT_COUNT];
-/* per player: control mode, device (DEV_*), Nunchuk plugged in (mode 2) */
+/* per player: control mode, device (DEV_*), Nunchuk plugged in (emulated remote) */
 enum { DEV_ANY, DEV_KEYBOARD, DEV_PAD1, DEV_WIIMOTE1 = DEV_PAD1 + 4, DEV_NONE = DEV_WIIMOTE1 + 4 };
-static int pmode[NPL] = {MODE_GAMEPAD, MODE_OFF, MODE_OFF, MODE_OFF};
+static int pmode[NPL] = {MODE_WIIMOTE, MODE_OFF, MODE_OFF, MODE_OFF};
 static int pdev[NPL] = {DEV_ANY, DEV_PAD1 + 1, DEV_PAD1 + 2, DEV_PAD1 + 3};
 static int pnunchuk[NPL];          /* off by default: the sideways scheme */
 static int pflip[NPL] = {1, 1, 1, 1};
-static const char *MODE_NAMES[] = {"off", "context", "wiimote", "real"};   /* "gamepad": the old name of "context" */
+static const char *MODE_NAMES[] = {"off", "wiimote", "wiimote", "real"};   /* by MODE_*; 1 was "context" / "gamepad" (removed) */
 int input_player_mode(int pl) { return pl >= 0 && pl < NPL ? pmode[pl] : MODE_OFF; }
 int input_player_nunchuk(int pl) { return pl >= 0 && pl < NPL && pnunchuk[pl]; }
 int input_player_flipmenu(int pl) { return pl >= 0 && pl < NPL && pflip[pl]; }
 int input_player_wiimote(int pl) { return pl >= 0 && pl < NPL && pdev[pl] >= DEV_WIIMOTE1 && pdev[pl] < DEV_NONE ? pdev[pl] - DEV_WIIMOTE1 : pl; }
 int input_player_mouse(int pl) {   /* the first player whose device takes in the keyboard and mouse */
     for (int i = 0; i < NPL; i++)
-        if (pmode[i] == MODE_GAMEPAD || pmode[i] == MODE_WIIMOTE)
+        if (pmode[i] == MODE_WIIMOTE)
             if (pdev[i] == DEV_ANY || pdev[i] == DEV_KEYBOARD) return i == pl;
     return 0;
 }
@@ -166,7 +111,6 @@ static u8 (*SDL_JoystickGetAttached_)(void *);
 static void (*SDL_JoystickUpdate_)(void);
 static void (*SDL_GameControllerUpdate_)(void);
 static const char *(*SDL_JoystickName_)(void *);
-static int (*SDL_GameControllerGetType_)(void *);   /* optional (SDL 2.0.12+) */
 static int (*SDL_GameControllerRumble_)(void *, u16, u16, u32);   /* optional (SDL 2.0.9+) */
 static int (*SDL_JoystickRumble_)(void *, u16, u16, u32);
 #define SYM(n) (*(void **)&n##_ = plat_dlsym(sdl, #n))
@@ -176,7 +120,7 @@ static int sdl_syms(void) {
            SYM(SDL_GameControllerGetAxis) && SYM(SDL_JoystickOpen) && SYM(SDL_JoystickGetButton) && SYM(SDL_JoystickGetAxis) &&
            SYM(SDL_JoystickGetHat) && SYM(SDL_JoystickNumButtons) && SYM(SDL_JoystickNumAxes) && SYM(SDL_JoystickNumHats) &&
            SYM(SDL_JoystickGetAttached) && SYM(SDL_JoystickUpdate) && SYM(SDL_GameControllerUpdate) && SYM(SDL_JoystickName) &&
-           (SYM(SDL_GameControllerGetType), SYM(SDL_GameControllerRumble), SYM(SDL_JoystickRumble), 1);
+           (SYM(SDL_GameControllerRumble), SYM(SDL_JoystickRumble), 1);
 }
 
 static int find(const char *const *names, int n, const char *s) {
@@ -261,7 +205,7 @@ static void write_defaults(const char *path) {
                "#   (Xbox / XInput and other known controllers; a = bottom face button),\n"
                "# joy:b<n> joy:a<n>+ joy:a<n>- joy:h<n>up/down/left/right (any DirectInput device, raw).\n"
                "# The launcher edits this file; delete it to get the defaults back.\n"
-               "# Each player: mode = off / context (context sensitive) / wiimote (emulated) / real (a real Wii Remote),\n"
+               "# Each player: mode = off / wiimote (emulated) / real (a real Wii Remote),\n"
                "# device = any / keyboard / controller1-4 / wiimote1-4, nunchuk = 1 / 0 (emulated remote).\n");
     for (int pl = 0; pl < NPL; pl++) {
         char dn[16];
@@ -280,47 +224,6 @@ static void write_defaults(const char *path) {
     fclose(f);
 }
 
-/* defaults that changed: a saved config that still has the old default gets the new one */
-static const struct { Action a; const char *old; } CHANGED[] = {
-    {ACT_ITEM_FIRE, "pad:rb, key:F"},
-};
-
-static void update_old_defaults(const char *path) {
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    static char buf[64 * 1024];
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    static char out[64 * 1024 + 4096];
-    size_t o = 0;
-    int changed = 0;
-    for (char *line = buf; *line; ) {
-        char *end = line + strcspn(line, "\n");
-        int len = (int)(end - line), done = 0;
-        for (size_t i = 0; i < sizeof CHANGED / sizeof *CHANGED && !done; i++) {
-            char want[200];
-            const char *id = ACT[CHANGED[i].a].id;
-            int k = 0;
-            for (const char *p = id; *p && k < 60; p++) want[k++] = (char)tolower((unsigned char)*p);
-            snprintf(want + k, sizeof want - k, " = %s", CHANGED[i].old);
-            int wl = (int)strlen(want);
-            if ((len == wl || (len == wl + 1 && line[wl] == '\r')) && !strncmp(line, want, (size_t)wl)) {
-                o += (size_t)snprintf(out + o, sizeof out - o, "%.*s = %s\n", k, want, DEFAULTS[CHANGED[i].a]);
-                changed = done = 1;
-            }
-        }
-        if (!done) o += (size_t)snprintf(out + o, sizeof out - o, "%.*s\n", len, line);
-        line = *end ? end + 1 : end;
-        if (o >= sizeof out - 512) return;
-    }
-    if (!changed) return;
-    f = fopen(path, "w");
-    if (!f) return;
-    fwrite(out, 1, o, f);
-    fclose(f);
-}
-
 static int inited, with_sdl;
 /* (re)load the bindings: first at startup, again once the window (and SDL) exists */
 void input_init(void) {
@@ -333,7 +236,6 @@ void input_init(void) {
     with_sdl = sdl != NULL;
     char path[600];
     config_path(path, sizeof path);
-    update_old_defaults(path);
     FILE *f = fopen(path, "r");
     if (!f) {
         mkdir(plat_data_dir(), 0755);
@@ -359,8 +261,8 @@ void input_init(void) {
         v[strcspn(v, "\r\n")] = 0;
         while (isspace((unsigned char)*v)) v++;
         if (!strcasecmp(k, "mode")) {
-            for (int m = 0; m < 4; m++) if (!strcasecmp(v, MODE_NAMES[m])) pmode[pl] = m;
-            if (!strcasecmp(v, "gamepad")) pmode[pl] = MODE_GAMEPAD;
+            /* "context" / "gamepad" (the removed context sensitive mode): an emulated remote */
+            pmode[pl] = !strcasecmp(v, "off") ? MODE_OFF : !strcasecmp(v, "real") ? MODE_REAL : MODE_WIIMOTE;
             continue;
         }
         if (!strcasecmp(k, "device")) { pdev[pl] = dev_parse(v); continue; }
@@ -439,40 +341,6 @@ static float binding_value(const Binding *b, const u8 *keys, u32 mouse, int dev)
     return 0;
 }
 
-/* ---------------------------------------------------------------- the device last used (for glyphs) */
-
-static volatile int last_style = -1;
-static int pad_style(int i) {
-    if (!gcs[i]) return GS_GENERIC;
-    int t = SDL_GameControllerGetType_ ? SDL_GameControllerGetType_(gcs[i]) : 0;
-    /* SDL_GameControllerType: 1/2 Xbox 360/One, 3/4/7 PS3/4/5, 5/9/10/11 Switch Pro / Joy-Cons, 6 virtual */
-    if (t == 3 || t == 4 || t == 7) return GS_PLAYSTATION;
-    if (t == 5 || t == 9 || t == 10 || t == 11) return GS_NINTENDO;
-    if (t == 1 || t == 2) return GS_XBOX;
-    const char *n = SDL_JoystickName_(joys[i]);
-    if (n && (strstr(n, "PS") || strstr(n, "DualSense") || strstr(n, "DualShock") || strstr(n, "Sony"))) return GS_PLAYSTATION;
-    if (n && (strstr(n, "Nintendo") || strstr(n, "Switch") || strstr(n, "Joy-Con"))) return GS_NINTENDO;
-    return GS_XBOX;   /* XInput and the rest SDL knows: Xbox layout */
-}
-static void track_device(const u8 *keys, u32 mouse) {
-    for (int i = 0; i < MAXPAD; i++) {
-        if (!joys[i] || !dev_has_pad(pdev[0], i)) continue;
-        int active = 0;
-        if (gcs[i]) {
-            for (int b = 0; b < 15 && !active; b++) active = SDL_GameControllerGetButton_(gcs[i], b);
-            for (int a = 0; a < 6 && !active; a++) { int v = SDL_GameControllerGetAxis_(gcs[i], a); active = v > 16000 || v < -16000; }
-        } else
-            for (int b = 0; b < SDL_JoystickNumButtons_(joys[i]) && !active; b++) active = SDL_JoystickGetButton_(joys[i], b);
-        if (active) { last_style = pad_style(i); return; }
-    }
-    if (dev_has_keys(pdev[0])) {
-        if (mouse & 7) { last_style = GS_KEYBOARD; return; }
-        for (int k = 4; k < 232; k++) if (keys[k]) { last_style = GS_KEYBOARD; return; }
-    }
-    if (last_style < 0)   /* nothing pressed yet: a controller if one is plugged in */
-        for (int i = 0; i < MAXPAD; i++) if (joys[i] && dev_has_pad(pdev[0], i)) { last_style = pad_style(i); return; }
-}
-
 /* the game's rumble (each player's Wii Remote motor) on that player's controllers; RT_RUMBLE=0 turns it off.
  * Real Wii Remotes (mode 3) rumble themselves (wiimote_hid.c). */
 static void rumble(void) {
@@ -480,7 +348,7 @@ static void rumble(void) {
     const char *e = ENV("RT_RUMBLE");
     tick++;
     for (int pl = 0; pl < NPL; pl++) {
-        if (pmode[pl] != MODE_GAMEPAD && pmode[pl] != MODE_WIIMOTE) continue;
+        if (pmode[pl] != MODE_WIIMOTE) continue;
         int ch = wpad_channel_of(pl);
         if (ch < 0) continue;   /* netplay: only player 1 plays here */
         int on = g_motor[ch] && !(e && !strcmp(e, "0"));
@@ -495,45 +363,6 @@ static void rumble(void) {
     }
 }
 
-int input_glyph_style(void) {
-    const char *f = ENV("RT_GLYPHS");
-    if (f) {
-        if (!strcmp(f, "keyboard")) return GS_KEYBOARD;
-        if (!strcmp(f, "xbox")) return GS_XBOX;
-        if (!strcmp(f, "ps")) return GS_PLAYSTATION;
-        if (!strcmp(f, "nintendo")) return GS_NINTENDO;
-    }
-    return last_style < 0 ? (sdl ? GS_KEYBOARD : GS_XBOX) : last_style;
-}
-
-static int binding_name(const Binding *b, char *out, int n) {
-    switch (b->kind) {
-    case B_KEY: {
-        const char *k = SDL_GetScancodeName_ ? SDL_GetScancodeName_(b->index) : NULL;
-        return k && *k ? snprintf(out, n, "key:%s", k) : 0;
-    }
-    case B_MOUSE: return snprintf(out, n, "mouse:%s", MOUSE[b->index]);
-    case B_PAD_BUTTON: return snprintf(out, n, "pad:%s", PAD_BUTTONS[b->index]);
-    case B_PAD_AXIS: return snprintf(out, n, "pad:%s%s", PAD_AXES[b->index], b->index >= 4 ? "" : b->dir > 0 ? "+" : "-");
-    case B_JOY_BUTTON: return snprintf(out, n, "joy:b%d", b->index);
-    case B_JOY_AXIS: return snprintf(out, n, "joy:a%d%c", b->index, b->dir > 0 ? '+' : '-');
-    case B_JOY_HAT: for (int d = 0; d < 4; d++) if (b->hat == 1 << d) return snprintf(out, n, "joy:h%d%s", b->index, HATS[d]);
-    }
-    return 0;
-}
-
-int input_binding_for(Action a, int style, char *out, int n) {
-    int want_pad = style != GS_KEYBOARD;
-    for (int pass = 0; pass < 2; pass++)   /* raw DirectInput bindings only when the pad has no named one */
-        for (int k = 0; k < nbinds[0][a]; k++) {
-            const Binding *b = &binds[0][a][k];
-            int pad = b->kind >= B_PAD_BUTTON, raw = b->kind >= B_JOY_BUTTON;
-            if (pad != want_pad || (want_pad && raw != pass)) continue;
-            if (binding_name(b, out, n) > 0) return 1;
-        }
-    return 0;
-}
-
 void input_poll(void) {
     input_init();
     if (!sdl) return;
@@ -542,10 +371,9 @@ void input_poll(void) {
     SDL_JoystickUpdate_();
     const u8 *keys = SDL_GetKeyboardState_(NULL);
     u32 mouse = SDL_GetMouseState_(NULL, NULL);
-    track_device(keys, mouse);
     rumble();
     for (int pl = 0; pl < NPL; pl++) {
-        int on = pmode[pl] == MODE_GAMEPAD || pmode[pl] == MODE_WIIMOTE;
+        int on = pmode[pl] == MODE_WIIMOTE;
         for (int a = 0; a < ACT_COUNT; a++) {
             float v = 0;
             if (on) for (int k = 0; k < nbinds[pl][a]; k++) { float f = binding_value(&binds[pl][a][k], keys, mouse, pdev[pl]); if (f > v) v = f; }

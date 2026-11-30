@@ -168,18 +168,16 @@ class Launcher : Form {
     readonly Dictionary<string, string> options = new Dictionary<string, string>();
     readonly PlayerCfg[] players = new PlayerCfg[4];
     int cur;   // the player shown in the Controls tab
-    const string WM_GROUP = "Emulated Wii Remote";
     ListView list;
     ComboBox playerBox, modeBox, deviceBox;
     CheckBox nunchukBox, flipBox;
     Label modeHelp;
     bool filling;
     List<string> padNames = new List<string>();
-    static readonly string[] MODES = { "off", "context", "wiimote", "real" };
-    static readonly string[] MODE_LABELS = { "Not playing", "Context Sensitive", "Emulated Wii Remote", "Real Wii Remote" };
+    static readonly string[] MODES = { "off", "wiimote", "real" };
+    static readonly string[] MODE_LABELS = { "Not playing", "Emulated Wii Remote", "Real Wii Remote" };
     CheckBox fullscreen, aspect43, showLog, rumble, texPacks, texDump, unlockAll;
-    ComboBox scale, glyphs;
-    static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo", "keyboard", "off" };
+    ComboBox scale;
 
     Launcher() {
         Text = "Mario Super Sluggers";
@@ -250,7 +248,7 @@ class Launcher : Form {
     }
 
     PlayerCfg NewPlayer(int i) {
-        var pc = new PlayerCfg { Mode = i == 0 ? "context" : "off", Device = i == 0 ? "any" : "controller" + (i + 1) };
+        var pc = new PlayerCfg { Mode = i == 0 ? "wiimote" : "off", Device = i == 0 ? "any" : "controller" + (i + 1) };
         foreach (var a in actions) pc.Binds[a.Id] = new List<string>(a.Defaults);
         return pc;
     }
@@ -276,7 +274,7 @@ class Launcher : Form {
             int eq = line.IndexOf('=');
             if (eq < 0) continue;
             string id = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-            if (id == "mode") { players[pl].Mode = Array.IndexOf(MODES, v) >= 0 ? v : "context"; continue; }   // (the old "gamepad" is context sensitive)
+            if (id == "mode") { players[pl].Mode = v == "off" || v == "real" ? v : "wiimote"; continue; }   // (the removed "context" / "gamepad": an emulated remote)
             if (id == "device") { players[pl].Device = v; continue; }
             if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
             if (id == "flipmenu") { players[pl].FlipMenu = v != "0"; continue; }
@@ -289,7 +287,7 @@ class Launcher : Form {
         sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
         sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
         sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file for the defaults.");
-        sb.AppendLine("# Each player: mode = off / context (context sensitive) / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
+        sb.AppendLine("# Each player: mode = off / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
         for (int i = 0; i < 4; i++) {
             var pc = players[i];
             sb.AppendLine();
@@ -340,8 +338,6 @@ class Launcher : Form {
         flipBox.Checked = pc.FlipMenu;
         flipBox.Visible = pc.Mode == "wiimote";
         modeHelp.Text =
-            pc.Mode == "context" ? "This port's controls: every action has its own binding, and each input only does what makes sense in that part " +
-                                   "of the game. Button icons show your binds. The game's Controls screen stays on the Nunchuk scheme (batting and pitching sideways)." :
             pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator (the defaults: the remote held sideways). " +
                                    "Pick the scheme in the game's Controls screen. The game shows its own Wii button icons." :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
@@ -362,7 +358,7 @@ class Launcher : Form {
         deviceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         nunchukBox = new CheckBox { Text = "Nunchuk plugged in", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
         flipBox = new CheckBox { Text = "Flip D-pad in menus", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-        new ToolTip().SetToolTip(flipBox, "The d-pad is bound as the remote is held sideways; menus (outside a match, and the pause menu) read it upright, so it's turned back there.");
+        new ToolTip().SetToolTip(flipBox, "The d-pad is bound as the remote is held sideways; menus outside a match read it upright, so it's turned back there (the pause menu reads it sideways itself).");
         modeHelp = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 6, 3, 6) };
         top.Controls.Add(playerBox, 0, 0);
         top.Controls.Add(modeBox, 1, 0);
@@ -386,8 +382,7 @@ class Launcher : Form {
 
         var help = new Label {
             Dock = DockStyle.Top, Height = 44, Padding = new Padding(4),
-            Text = "Double-click an action to add a key, mouse button or controller input. Right-click to remove one or reset it. " +
-                   "An input can be bound to several actions: each only works in its part of the game."
+            Text = "Double-click an action to add a key, mouse button or controller input. Right-click to remove one or reset it."
         };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(2) };
         var add = new Button { Text = "Add binding...", AutoSize = true };
@@ -419,7 +414,6 @@ class Launcher : Form {
         string mode = players[cur].Mode;
         foreach (var a in actions) {
             if (mode == "off" || mode == "real") break;   /* nothing to bind */
-            if ((a.Group == WM_GROUP) != (mode == "wiimote")) continue;   /* each mode's own actions */
             ListViewGroup g;
             if (!groups.TryGetValue(a.Group, out g)) { g = new ListViewGroup(a.Group); groups[a.Group] = g; list.Groups.Add(g); }
             var pretty = new List<string>();
@@ -487,7 +481,6 @@ class Launcher : Form {
         options["unlockall"] = unlockAll.Checked ? "1" : "0";
         options["texpacks"] = texPacks.Checked ? "1" : "0";
         options["texdump"] = texDump.Checked ? "1" : "0";
-        options["glyphs"] = GLYPHS[Math.Max(0, glyphs.SelectedIndex)];
         var sb = new StringBuilder();
         foreach (var kv in options) sb.AppendLine(kv.Key + " = " + kv.Value);
         File.WriteAllText(OptionsFile, sb.ToString());
@@ -505,11 +498,6 @@ class Launcher : Form {
         string sc = Opt("scale", "auto");
         int si;
         scale.SelectedIndex = int.TryParse(sc, out si) && si >= 1 && si <= 6 ? si : 0;
-        var gl = new Label { Text = "Button icons in the game", AutoSize = true, Margin = new Padding(3, 12, 3, 0) };
-        glyphs = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-        glyphs.Items.AddRange(new object[] { "Your controls (follow the device you use)", "Your controls, Xbox style", "Your controls, PlayStation style",
-                                             "Your controls, Nintendo style", "Your controls, keyboard", "Wii Remote (the game's own)" });
-        glyphs.SelectedIndex = Math.Max(0, Array.IndexOf(GLYPHS, Opt("glyphs", "auto")));
         texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
         texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
         rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
@@ -526,7 +514,7 @@ class Launcher : Form {
         var textures = new Button { Text = "Open textures folder", AutoSize = true };
         textures.Click += (s, e) => OpenFolder(Path.Combine(data, "textures"));
         folders.Controls.AddRange(new Control[] { saves, mods, textures, log });
-        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, gl, glyphs, texPacks, texDump, rumble, unlockAll, showLog, folders });
+        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, texPacks, texDump, rumble, unlockAll, showLog, folders });
         page.Controls.Add(p);
         return page;
     }
@@ -762,7 +750,6 @@ class Launcher : Form {
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
-        if (glyphs.SelectedIndex > 0) psi.EnvironmentVariables["RT_GLYPHS"] = GLYPHS[glyphs.SelectedIndex];
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";
         if (!texPacks.Checked) psi.EnvironmentVariables["RT_TEXPACKS"] = "0";

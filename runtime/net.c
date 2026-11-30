@@ -604,7 +604,7 @@ static void neutral(WiiFrame *f) {
     memset(f, 0, sizeof *f);
     f->flags = WF_PRESENT | WF_NUNCHUK | WF_IR;
     f->acc[2] = 100;
-    f->mode = 1;   /* MODE_GAMEPAD, the same on every machine */
+    f->mode = 2;   /* MODE_WIIMOTE, the same on every machine */
 }
 
 static void *net_thread(void *arg);

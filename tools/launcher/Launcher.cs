@@ -880,7 +880,7 @@ class Launcher : Form {
         "(the Play button) stays as it is. It does that for every code in your list (only the parts that change are " +
         "recompiled, a few minutes), and after that the code switches on and off here like any other.";
 
-    // after adding / editing / ticking a code: say what it needs. false: don't go on (a rebuild was started)
+    // after adding a code: say what it needs. false: don't go on (a rebuild was started)
     bool ExplainCode(string name) {
         SaveCheats();
         string kind;
@@ -896,14 +896,43 @@ class Launcher : Form {
     }
 
     bool OfferRebuild(string why) {
-        string b = Builder;
-        if (b == null) {
+        if (Builder == null) {
             MessageBox.Show(this, why + "\r\n\r\nRun build-windows.bat in the folder you built the game from, then start the launcher again.",
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
-        if (MessageBox.Show(this, why + "\r\n\r\nRebuild now? The launcher closes while it builds; start it again when the build is done.",
-                            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return true;
+        if (!AskRebuild(why + "\r\n\r\nRebuild now? The launcher closes while it builds; start it again when the build is done. " +
+                        "Later: \"Rebuild with codes\" on this tab does it whenever you like.")) return true;
+        return Rebuild();
+    }
+
+    // "Rebuild now" / "Later" (a message box can't name its buttons)
+    bool AskRebuild(string text) {
+        using (var f = new Form { Text = Text, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                                  MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, AutoSize = true,
+                                  AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12) }) {
+            var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
+            t.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(460, 0), Margin = new Padding(3, 3, 3, 12) });
+            var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };
+            var later = new Button { Text = "Later", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var now = new Button { Text = "Rebuild now", AutoSize = true, DialogResult = DialogResult.OK };
+            row.Controls.AddRange(new Control[] { later, now });
+            t.Controls.Add(row);
+            f.Controls.Add(t);
+            f.AcceptButton = now;
+            f.CancelButton = later;
+            return f.ShowDialog(this) == DialogResult.OK;
+        }
+    }
+
+    // runs build-windows.bat (the codes build too) and closes the launcher, which the build may replace
+    bool Rebuild() {
+        SaveCheats();   // the build reads gecko.ini
+        string b = Builder;
+        if (b == null) {
+            MessageBox.Show(this, "Run build-windows.bat in the folder you built the game from, then start the launcher again.", Text);
+            return true;
+        }
         try {
             Process.Start(new ProcessStartInfo(b) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(b) });
         } catch (Exception ex) { MessageBox.Show(this, "Couldn't start the build:\r\n" + ex.Message, Text); return true; }
@@ -921,15 +950,10 @@ class Launcher : Form {
         var page = new TabPage("Cheats");
         var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
             "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that change the game's instructions or insert their " +
-            "own (C2 lines) need one rebuild after you add them (you're asked); C0 / C4 / F2 codes can't work. Saved in " +
+            "own (C2 lines) work after \"Rebuild with codes\" (you're asked when you add one); C0 / C4 / F2 codes can't work. Saved in " +
             "gecko.ini (Dolphin's format: you can paste a [Gecko] section from Dolphin's game settings into it)." };
         cheatList = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
         RefreshCheats();
-        cheatList.ItemCheck += (s, e) => {   // ticked: once the tick is in, say what the code needs
-            if (e.NewValue != CheckState.Checked || e.Index < 0 || e.Index >= cheats.Count) return;
-            string n = cheats[e.Index].Name;
-            BeginInvoke(new Action(() => ExplainCode(n)));
-        };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4) };
         var add = new Button { Text = "Add code...", AutoSize = true };
         add.Click += (s, e) => {
@@ -942,7 +966,7 @@ class Launcher : Form {
             if (i < 0) return;
             SaveCheats();
             var c = CheatDialog(cheats[i]);
-            if (c != null) { c.On = cheats[i].On; cheats[i] = c; RefreshCheats(); SaveCheats(); ExplainCode(c.Name); }
+            if (c != null) { c.On = cheats[i].On; cheats[i] = c; RefreshCheats(); SaveCheats(); }
         };
         var remove = new Button { Text = "Remove", AutoSize = true };
         remove.Click += (s, e) => {
@@ -958,7 +982,11 @@ class Launcher : Form {
         playCodes.Click += (s, e) => PlayWithCodes();
         new ToolTip().SetToolTip(playCodes, "Starts the game with your codes, including the ones that change its instructions " +
                                             "(the separate codes build). The Play button below starts your normal game.");
-        buttons.Controls.AddRange(new Control[] { add, edit, remove, playCodes });
+        var rebuild = new Button { Text = "Rebuild with codes", AutoSize = true };
+        rebuild.Click += (s, e) => Rebuild();
+        new ToolTip().SetToolTip(rebuild, "Compiles the codes in your list that change the game's instructions (or insert their own) " +
+                                          "into the codes build. The launcher closes while it builds; start it again when it's done.");
+        buttons.Controls.AddRange(new Control[] { add, edit, remove, playCodes, rebuild });
         page.Controls.Add(cheatList);
         page.Controls.Add(buttons);
         page.Controls.Add(intro);
@@ -1029,7 +1057,7 @@ class Launcher : Form {
         foreach (var c in cheats) { string k; if (c.On && kinds.TryGetValue(c.Name, out k) && k == "rebuild") need.Add("\"" + c.Name + "\""); }
         if (need.Count == 0) return true;
         return OfferRebuild(string.Join(", ", need.ToArray()) + (need.Count > 1 ? " change" : " changes") + WHY_REBUILD.Substring("changes".Length) +
-                            "\r\n\r\n(Choose No to play without " + (need.Count > 1 ? "them" : "it") + " working.)");
+                            "\r\n\r\n(Later: play now, without " + (need.Count > 1 ? "them" : "it") + " working.)");
     }
 
     void PlayWithCodes() {

@@ -16,9 +16,8 @@ image of the **USA release (RMBE01)** as a `.wbfs`, `.iso` or `.rvz` file.
 You'll need 64-bit Windows 10 (version 1803) or newer, a graphics driver with OpenGL 4.4, and about
 3 GB of free space.
 
-1. Go to the [**latest release**](https://github.com/Cobalt246/mss-recomp-windows/releases/latest) and download the `mss-recomp-windows-<version>.zip` file from **Assets** (not the
-   "Source code" links, and not the green **Code** button, which gets whatever's in progress). Right-click
-   the ZIP and choose **Extract All**. Put the folder somewhere it can stay, like Documents.
+1. Go to the [**latest release**](https://github.com/Cobalt246/mss-recomp-windows/releases/latest) and download the `mss-recomp-windows-<version>.zip` file from **Assets**.
+   Right-click the ZIP and choose **Extract All**. Put the folder somewhere it can stay, like Documents.
 2. Drag your disc image onto **`build-windows.bat`** in that folder (or double-click it and pick the
    disc image when it asks).
 

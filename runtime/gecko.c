@@ -21,9 +21,11 @@
  * into its code area doesn't change what runs by itself. The build (tools/setup.py) reads gecko.ini,
  * works out every instruction such codes write, and compiles each of those instructions in both
  * versions: the generated code looks at the word in memory and runs whichever is there, exactly as
- * the Wii would (functab.c: g_patch). A code whose instruction isn't compiled in yet is reported here
- * ("needs a rebuild"), and the launcher offers to rebuild (mss --check-codes). Codes that run their
- * own PowerPC code (C0 / C2 / C4, F2 / F4 hooks) can't work: there's no PowerPC to run it. */
+ * the Wii would (functab.c: g_patch). Insert codes (C2 / D2) work the same way: the build translates
+ * their own instructions into C (gen_gecko.c), and the word a code handler writes at the hooked
+ * instruction (a branch to the code) selects that version (g_insert). A code that isn't compiled in yet
+ * is reported here ("needs a rebuild"), and the launcher offers to rebuild (mss --check-codes). Codes
+ * that run their own PowerPC code some other way (C0 each frame, C4 / F2 / F4 hooks) can't work. */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +41,7 @@ typedef struct {
     int n;
     u8 *cc;                    /* on/off state per line (CC) */
     u32 tw[MAXT], tw_orig[MAXT];   /* instruction words this code wrote, and what they were before */
-    int ntw, warned, asm_;
+    int ntw, warned, asm_, missing;   /* missing: a C2 code this build doesn't have */
 } Code;
 static Code codes[64];
 static int ncodes, loaded;
@@ -146,6 +148,8 @@ static void wr(u32 a, int size, u32 v) { if (size == 0) w8(a, (u8)v); else if (s
 /* is this instruction word compiled in (the original, or a version from the build's patch list)? */
 extern const u32 g_npatch;
 extern const u32 g_patch[][2];
+extern const u32 g_ninsert;
+extern const u32 g_insert[][2];   /* C2 codes compiled in: (id, the word that selects them) */
 static int compiled(u32 a, u32 w, u32 orig) {
     if (w == orig) return 1;
     for (u32 i = 0; i < g_npatch; i++) if (g_patch[i][0] == a && g_patch[i][1] == w) return 1;
@@ -258,8 +262,22 @@ static void run(Code *c, int dry) {
             if (active) w32(addr, 0x48000000u | ((v - addr) & 0x03FFFFFCu));
             continue;
         }
-        if (t == 0xC0 || t == 0xC2 || t == 0xC3 || t == 0xC4 || t == 0xF2 || t == 0xF3 || t == 0xF4 || t == 0xF5) {
-            /* PowerPC code of the code's own (C0 runs it, C2 / C4 insert it, F2 / F4 checksummed inserts):
+        if (t == 0xC2 || t == 0xD2) {   /* insert: C2XXXXXX NNNNNNNN, then N lines of its own instructions */
+            u32 n = 2 * v, id = 2166136261u, at = (addr & 0x3FFFFFFFu) | 0x80000000u;
+            if ((u32)i + 2 + n > (u32)c->n) break;
+            for (u32 k = 0; k <= n; k++) {   /* its id: FNV-1a over the address and the instructions (gecko_patches.py) */
+                u32 x = k ? c->w[i + 1 + k] : at;
+                for (int b = 24; b >= 0; b -= 8) id = (id ^ ((x >> b) & 0xFF)) * 16777619u;
+            }
+            u32 mark = 0;
+            for (u32 k = 0; k < g_ninsert; k++) if (g_insert[k][0] == id) mark = g_insert[k][1];
+            if (!mark) c->missing = 1;           /* not compiled into this build: needs a rebuild */
+            else if (active) w32(at, mark);      /* the "branch" a code handler writes: selects the compiled insert */
+            i += (int)n;
+            continue;
+        }
+        if (t == 0xC0 || t == 0xC3 || t == 0xC4 || t == 0xF2 || t == 0xF3 || t == 0xF4 || t == 0xF5) {
+            /* PowerPC code of the code's own run some other way (C0 runs it each frame, C4 / F2 / F4 hooks):
              * there's no PowerPC to run it */
             c->asm_ = 1;
             if (t >= 0xF2) {
@@ -332,6 +350,7 @@ static void run(Code *c, int dry) {
 
 /* after a code ran: an instruction it wrote that isn't compiled in yet needs a rebuild */
 static int needs_rebuild(Code *c) {
+    if (c->missing) return 1;
     for (int k = 0; k < c->ntw; k++)
         if (!compiled(c->tw[k], mr32(c->tw[k]), c->tw_orig[k])) return 1;
     return 0;
@@ -351,12 +370,12 @@ void gecko_tick(void) {
     if (!loaded) load(0);
     for (int i = 0; i < ncodes; i++) {
         Code *c = &codes[i];
-        int before = c->ntw;
+        int before = c->ntw, miss = c->missing;
         run(c, 0);
-        if (c->ntw != before && needs_rebuild(c) && c->warned < 1000) {
+        if ((c->ntw != before || c->missing != miss) && needs_rebuild(c) && c->warned < 1000) {
             c->warned = 1000;
-            fprintf(stderr, "gecko: %s changes the game's instructions, and this build doesn't have them compiled in: "
-                            "run build-windows.bat again (the launcher offers it) for the code to work\n", c->name);
+            fprintf(stderr, "gecko: %s changes the game's instructions, and this build doesn't have them compiled in: it works "
+                            "in the codes build (the launcher's Cheats tab: Play with codes; it rebuilds it if needed)\n", c->name);
         }
     }
 }
@@ -371,7 +390,7 @@ int gecko_check_main(void) {
     for (int i = 0; i < ncodes; i++) {
         Code *c = &codes[i];
         run(c, 1);
-        const char *what = c->asm_ ? "asm" : !c->ntw ? "data" : needs_rebuild(c) ? "rebuild" : "patch";
+        const char *what = c->asm_ ? "asm" : !c->ntw && !c->missing ? "data" : needs_rebuild(c) ? "rebuild" : "patch";
         printf("%s\t%s\n", c->name, what);
     }
     return 0;

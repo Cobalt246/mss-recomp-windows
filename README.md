@@ -128,13 +128,17 @@ section copied from Dolphin's game settings works too. Every Gecko code type tha
 writes, conditionals and button activators, on/off switches, base address and pointer codes, repeats,
 gotos and subroutines, Gecko registers and memory copies.
 
-Codes that change the game's **instructions** (writes into its code, like `042C9210 2C1800FF`) need one
-rebuild after you add them: the game is recompiled ahead of time, so the build compiles each instruction
-such a code writes in both versions, and the game then runs whichever is in memory, as a Wii would. The
-launcher tells you when a code needs it and offers to rebuild; after that the code switches on and off
-like any other. The build reads every code in `gecko.ini` (`tools/gecko_patches.py`) and only recompiles
-the parts that change. Codes with their own PowerPC code (`C0` / `C2` / `C4` / `F2` lines) can't work:
-there's no PowerPC to run it.
+Codes that change the game's **instructions** (writes into its code, like `042C9210 2C1800FF`) and
+insert codes (`C2` lines: their own instructions, run in place of one of the game's) need one rebuild
+after you add them, and run in a separate copy of the game, `build\mss-gecko.exe`: **Play with codes** on
+the Cheats tab starts it, while **Play** keeps starting your normal game, which the build leaves as it is.
+The game is recompiled ahead of time, so new instructions in memory don't change what runs by themselves:
+the build reads every code in `gecko.ini` (`tools/gecko_patches.py`) and compiles the codes build with
+each instruction they write in both versions, and their own instructions translated; the game then runs
+whichever is in memory, as a Wii would. Only the few files that differ from the normal game are compiled
+again. The launcher tells you when a code needs the rebuild and offers it; after that the code switches
+on and off like any other. Codes that run their own PowerPC code some other way (`C0` / `C4` / `F2` /
+`F4` lines) can't work.
 
 ## Texture packs
 

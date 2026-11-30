@@ -38,8 +38,14 @@ GEN_SRC = $(wildcard build/gen/gen_*.c)
 GEN_OBJ = $(GEN_SRC:build/gen/%.c=build/obj/%.o)
 RT_SRC = $(wildcard runtime/*.c)
 RT_OBJ = $(RT_SRC:runtime/%.c=build/obj/rt_%.o)
+# the codes build (Gecko codes that change instructions, compiled in; tools/setup.py): build/gen-gecko has
+# only the generated files that differ from build/gen, the rest is the game's own objects
+GECKO_SRC = $(wildcard build/gen-gecko/*.c)
+GECKO_OBJ = $(GECKO_SRC:build/gen-gecko/%.c=build/obj-gecko/%.o)
+GECKO_SAME = $(filter-out $(GECKO_SRC:build/gen-gecko/%.c=build/obj/%.o), $(GEN_OBJ))
+GECKO_EXE = $(if $(GECKO_SRC),build/mss-gecko$(EXE))
 
-all: build/mss$(EXE) $(RUNTIME_DLLS) $(LAUNCHER)
+all: build/mss$(EXE) $(GECKO_EXE) $(RUNTIME_DLLS) $(LAUNCHER)
 
 # one step from a disc image (setup.py skips whatever is already done), then the build itself in a
 # fresh make so it sees the generated sources
@@ -53,6 +59,11 @@ game:
 
 build/mss$(EXE): $(GEN_OBJ) $(RT_OBJ) build/obj/functab.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+build/mss-gecko$(EXE): $(GECKO_SAME) $(GECKO_OBJ) $(RT_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+build/obj-gecko/%.o: build/gen-gecko/%.c runtime/cpu.h
+	@mkdir -p build/obj-gecko
+	$(CC) $(CFLAGS) -c $< -o $@
 
 build/Launcher.exe: tools/launcher/Launcher.cs | build/obj
 	"$(CSC)" -nologo -target:winexe '-out:build\Launcher.exe' -r:System.Windows.Forms.dll -r:System.Drawing.dll 'tools\launcher\Launcher.cs'

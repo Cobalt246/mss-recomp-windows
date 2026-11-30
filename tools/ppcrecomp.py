@@ -183,7 +183,7 @@ class Gen:
             t, kind = branch_targets(w, pc) if w is not None else (None, None)
             if t is not None and kind in ("b", "bc") and start <= t < end:
                 labels.add(t)
-            for pw in self.patches.get(pc, ()):   # a patched-in branch needs its target labelled too
+            for pw, _ in self.patches.get(pc, ()):   # a patched-in branch needs its target labelled too
                 t, kind = branch_targets(pw, pc)
                 if t is not None and kind in ("b", "bc") and start <= t < end:
                     labels.add(t)
@@ -197,18 +197,45 @@ class Gen:
             if w is None:
                 body.append(f"    ppc_illegal(c, 0x{pc:08X}, 0);"); continue
             if pc in self.patches:   # a Gecko code may change this instruction: run whichever is in memory
-                alts = "".join(f"if (mr32(0x{pc:08X}) == 0x{pw:08X}) {{ {self.insn(pw, pc)} }} else "
-                               for pw in self.patches[pc])
+                alts = "".join(f"if (mr32(0x{pc:08X}) == 0x{pw:08X}) {{ {code or self.insn(pw, pc)} }} else "
+                               for pw, code in self.patches[pc])
                 body.append(f"    /* {pc:08X} {w:08X} (patchable) */ " + alts + f"{{ {self.insn(w, pc)} }}")
                 continue
             body.append(f"    /* {pc:08X} {w:08X} */ " + self.insn(w, pc))
         last = self.img.word(end - 4)
         tail = ""
-        if not self.ends_flow(last) or any(not self.ends_flow(pw) for pw in self.patches.get(end - 4, ())):
+        if not self.ends_flow(last) or any(code or not self.ends_flow(pw) for pw, code in self.patches.get(end - 4, ())):
             tail = f"    {self.call(end)} return;\n" if end in self.entries else "    return;\n"
         nm = self.names.get(start, "")
         return (f"WEAK void {self.fn(start)}(CPU *c) {{ /* {nm} */\n    FN_ENTER(0x{start:08X}, c->lr); u32 ea; (void)ea; double t0, t1; (void)t0; (void)t1;\n"
                 + "\n".join(body) + "\n" + tail + "}\n")
+
+    def emit_insert(self, k, base, words):
+        """a Gecko C2 code's own instructions as `int gecko_insert_K(CPU *c)`, translated as if they were at
+        base (where a code handler would have put them). The last word (0, where the handler puts the
+        branch back) returns 0: carry on after the hooked instruction; leaving any other way (blr, a branch
+        out) returns 1: the hooked function returns too."""
+        n = len(words)
+        end = base + 4 * n
+        labels = set()
+        for i, w in enumerate(words):
+            t, kind = branch_targets(w, base + 4 * i)
+            if t is not None and kind in ("b", "bc") and base <= t < end:
+                labels.add(t)
+        self.cur = (base, end, [])
+        body = []
+        for i, w in enumerate(words):
+            pc = base + 4 * i
+            if pc in labels:
+                body.append(f"L_{pc:08X}:")
+            if i == n - 1 and w == 0:
+                body.append("    return 0;")
+                continue
+            body.append(f"    /* {pc:08X} {w:08X} */ " + self.insn(w, pc).replace("return;", "return 1;"))
+        if not (words and words[-1] == 0):
+            body.append("    return 0;")
+        return (f"int gecko_insert_{k}(CPU *c) {{\n    u32 ea; (void)ea; double t0, t1; (void)t0; (void)t1;\n"
+                + "\n".join(body) + "\n}\n")
 
     def ends_flow(self, w):
         if w is None:
@@ -640,14 +667,27 @@ def main():
             ad = int(ad, 16)
             if re.fullmatch(r"(fn|dtor)_[0-9A-F]{8}", names.get(ad, "fn_00000000")) and nm not in taken:
                 names[ad] = nm; taken.add(nm)
-    patches = {}   # addr -> other words a Gecko code may put there
+    patches = {}   # addr -> [(word a Gecko code may put there, C to run for it or None: the instruction)]
+    inserts = []   # C2 codes: (k, hooked addr, id, their instructions)
     if a.patches and os.path.isfile(a.patches):
         for l in open(a.patches):
             f = l.split("#")[0].split()
-            if len(f) >= 2:
+            if len(f) >= 4 and f[0] == "INSERT":   # INSERT ADDR ID WORD...: a C2 code (gecko_patches.py)
+                ad, hid, ws = int(f[1], 16), int(f[2], 16), [int(x, 16) for x in f[3:]]
+                if img.is_text(ad) and ad % 4 == 0 and all(i[2] != hid for i in inserts):
+                    inserts.append((len(inserts), ad, hid, ws))
+            elif len(f) >= 2:
                 ad, pw = int(f[0], 16), int(f[1], 16)
-                if img.is_text(ad) and ad % 4 == 0 and pw != img.word(ad) and pw not in patches.get(ad, []):
-                    patches.setdefault(ad, []).append(pw)
+                if img.is_text(ad) and ad % 4 == 0 and pw != img.word(ad) and pw not in (p for p, _ in patches.get(ad, [])):
+                    patches.setdefault(ad, []).append((pw, None))
+    # each C2 code is "at" its own place in the code handler's area; the code handler writes a branch
+    # there into the hooked instruction (gecko.c writes the same word): that word picks the insert
+    INSERT_BASE = 0x80001800
+    marker = {}
+    for k, ad, hid, ws in inserts:
+        base = INSERT_BASE + 8 * k
+        marker[k] = 0x48000000 | ((base - ad) & 0x03FFFFFC)
+        patches.setdefault(ad, []).append((marker[k], f"if (gecko_insert_{k}(c)) return;"))
     g = Gen(img, funcs, tables, names, patches)
     g.add_data_switch_targets()
     g.entry_for(entry)
@@ -669,11 +709,18 @@ def main():
         body = "".join(g.emit_function(e) for e in chunk)
         called = sorted(set(re.findall(r"\bf_[0-9A-F]{8}\b", body)) - {g.fn(e) for e in chunk})
         out.append("".join(f"void {n}(CPU *c);\n" for n in called))
+        out.append("".join(f"int {n}(CPU *c);\n" for n in sorted(set(re.findall(r"\bgecko_insert_\d+\b", body)))))
         out.append(body)
         write_if_changed(os.path.join(a.out, f"gen_{nfile:03d}.c"), "".join(out))
         illegal += body.count("ppc_illegal(")
         nfile += 1
-    pl = sorted((ad, pw) for ad, ws in patches.items() for pw in ws)
+    # the C2 codes' own instructions (a file of its own, so other codes don't change it)
+    ins = ['#include "cpu.h"\n']
+    ins_body = "".join(g.emit_insert(k, INSERT_BASE + 8 * k, ws) for k, ad, hid, ws in inserts)
+    ins.append("".join(f"void {n}(CPU *c);\n" for n in sorted(set(re.findall(r"\bf_[0-9A-F]{8}\b", ins_body)))))
+    ins.append(ins_body)
+    write_if_changed(os.path.join(a.out, "gen_gecko.c"), "".join(ins))
+    pl = sorted((ad, pw) for ad, ws in patches.items() for pw, _ in ws)
     write_if_changed(os.path.join(a.out, "functab.c"),
                      '#include "cpu.h"\n' + "".join(f"void {g.fn(e)}(CPU *c);\n" for e in order)
                      + f"const u32 g_fn_count = {len(order)};\nconst u32 g_entry = 0x{entry:08X};\n"
@@ -681,7 +728,12 @@ def main():
                      + "const GuestFn g_fn_ptr[] = {" + ",".join(g.fn(e) for e in order) + "};\n"
                      + "/* instructions compiled in more than one version for Gecko codes: (address, word) */\n"
                      + f"const u32 g_npatch = {len(pl)};\n"
-                     + "const u32 g_patch[][2] = {" + (",".join(f"{{0x{ad:08X},0x{pw:08X}}}" for ad, pw in pl) or "{0,0}") + "};\n")
+                     + "const u32 g_patch[][2] = {" + (",".join(f"{{0x{ad:08X},0x{pw:08X}}}" for ad, pw in pl) or "{0,0}") + "};\n"
+                     + "/* C2 codes compiled in: (id of the code's address and instructions, the word that selects it) */\n"
+                     + f"const u32 g_ninsert = {len(inserts)};\n"
+                     + "const u32 g_insert[][2] = {" + (",".join(f"{{0x{hid:08X},0x{marker[k]:08X}}}" for k, ad, hid, ws in inserts) or "{0,0}") + "};\n")
+    if inserts:
+        print(f"{len(inserts)} C2 code{'s' if len(inserts) != 1 else ''} compiled in")
     if pl:
         print(f"{len(pl)} instruction versions for Gecko codes")
     with open(os.path.join(a.out, "names.txt"), "w") as f:

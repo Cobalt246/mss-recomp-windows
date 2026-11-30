@@ -355,6 +355,9 @@ class Launcher : Form {
     readonly string dir = AppDomain.CurrentDomain.BaseDirectory;
     readonly string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "mss-recomp");
     string Game { get { return Path.Combine(dir, "mss.exe"); } }
+    // the codes build: the game with the instructions of Gecko codes compiled in (made by the build when a
+    // code needs it); the normal game (mss.exe) stays as it is
+    string GeckoGame { get { return Path.Combine(dir, "mss-gecko.exe"); } }
     string ControlsFile { get { return Path.Combine(data, "controls.ini"); } }
     string OptionsFile { get { return Path.Combine(data, "launcher.ini"); } }
 
@@ -855,7 +858,7 @@ class Launcher : Form {
     Dictionary<string, string> CheckCodes() {
         var r = new Dictionary<string, string>();
         try {
-            var psi = new ProcessStartInfo(Game, "--check-codes") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(File.Exists(GeckoGame) ? GeckoGame : Game, "--check-codes") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using (var pr = Process.Start(psi)) {
                 foreach (string line in pr.StandardOutput.ReadToEnd().Split('\n')) {
                     string[] f = line.TrimEnd('\r').Split('\t');
@@ -871,10 +874,11 @@ class Launcher : Form {
     string Builder { get { string b = Path.Combine(Path.GetDirectoryName(dir.TrimEnd('\\')), "build-windows.bat"); return File.Exists(b) ? b : null; } }
 
     const string WHY_REBUILD =
-        "changes the game's instructions, not only its data. This port runs the game recompiled ahead of time, " +
-        "so writing new instructions into memory doesn't change what runs by itself: the build compiles them in. " +
-        "It does that for every code in your list (only changed parts are recompiled, a few minutes), and after " +
-        "that the code switches on and off here like any other.";
+        "changes the game's instructions, not only its data (or inserts instructions of its own, C2 lines). This port runs " +
+        "the game recompiled ahead of time, so new instructions in memory don't change what runs by themselves: the build " +
+        "compiles them into a separate copy of the game, which \"Play with codes\" on this tab starts. Your normal game " +
+        "(the Play button) stays as it is. It does that for every code in your list (only the parts that change are " +
+        "recompiled, a few minutes), and after that the code switches on and off here like any other.";
 
     // after adding / editing / ticking a code: say what it needs. false: don't go on (a rebuild was started)
     bool ExplainCode(string name) {
@@ -882,7 +886,7 @@ class Launcher : Form {
         string kind;
         if (!CheckCodes().TryGetValue(name, out kind)) return true;
         if (kind == "asm") {
-            MessageBox.Show(this, "\"" + name + "\" runs its own PowerPC code (C0 / C2 / C4 / F2 lines). This port runs the game " +
+            MessageBox.Show(this, "\"" + name + "\" runs its own PowerPC code in a way that can't be compiled in (C0 / C4 / F2 / F4 lines). This port runs the game " +
                             "recompiled to native code, so there's no PowerPC to run it: this code can't work here.", Text,
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return true;
@@ -916,8 +920,8 @@ class Launcher : Form {
         LoadCheats();
         var page = new TabPage("Cheats");
         var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
-            "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that change the game's instructions need one " +
-            "rebuild after you add them (you're asked); codes with their own PowerPC code (C0 / C2 lines) can't work. Saved in " +
+            "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that change the game's instructions or insert their " +
+            "own (C2 lines) need one rebuild after you add them (you're asked); C0 / C4 / F2 codes can't work. Saved in " +
             "gecko.ini (Dolphin's format: you can paste a [Gecko] section from Dolphin's game settings into it)." };
         cheatList = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
         RefreshCheats();
@@ -950,7 +954,11 @@ class Launcher : Form {
             SaveCheats();
         };
         cheatList.DoubleClick += (s, e) => edit.PerformClick();
-        buttons.Controls.AddRange(new Control[] { add, edit, remove });
+        var playCodes = new Button { Text = "Play with codes", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(24, 3, 3, 3) };
+        playCodes.Click += (s, e) => PlayWithCodes();
+        new ToolTip().SetToolTip(playCodes, "Starts the game with your codes, including the ones that change its instructions " +
+                                            "(the separate codes build). The Play button below starts your normal game.");
+        buttons.Controls.AddRange(new Control[] { add, edit, remove, playCodes });
         page.Controls.Add(cheatList);
         page.Controls.Add(buttons);
         page.Controls.Add(intro);
@@ -1024,17 +1032,21 @@ class Launcher : Form {
                             "\r\n\r\n(Choose No to play without " + (need.Count > 1 ? "them" : "it") + " working.)");
     }
 
-    void Play(Dictionary<string, string> net) {
+    void PlayWithCodes() {
+        if (!CheckEnabledCodes()) return;
+        Play(null, File.Exists(GeckoGame) ? GeckoGame : Game);
+    }
+
+    void Play(Dictionary<string, string> net, string exe = null) {
         if (!File.Exists(Path.Combine(dir, "disc", "sys", "main.dol"))) {
             MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (net == null && !CheckBinds()) return;   /* (netplay checks in StartNet) */
-        if (net == null && !CheckEnabledCodes()) return;
         SaveControls();
         SaveOptions();
         SaveCheats();
-        var psi = new ProcessStartInfo(Game) { UseShellExecute = false, WorkingDirectory = dir };
+        var psi = new ProcessStartInfo(exe ?? Game) { UseShellExecute = false, WorkingDirectory = dir };
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();

@@ -6,7 +6,8 @@ usage: gecko_patches.py <main.dol> <gecko.ini> <out.txt>
 Every code in the [Gecko] section counts, enabled or not, so ticking a code in the launcher doesn't
 need a rebuild. Each code's writes into the game's code (00 / 02 / 04, 06 string, 08 serial, C6 branch
 writes, with ba / po from E0 / E2) are applied to a copy of the code; every instruction word that
-comes out different is listed as "ADDR WORD  # code name". Writes under conditionals count too (they
+comes out different is listed as "ADDR WORD  # code name"; insert codes (C2) as "INSERT ADDR ID WORDS..."
+(their instructions, for the recompiler to translate). Writes under conditionals count too (they
 may happen). Writes through pointers read at run time (40 / 48 ...) can't be known here. The output is
 only rewritten when it changes."""
 import os
@@ -47,6 +48,15 @@ def read_codes(path):
     return codes
 
 
+def insert_id(addr, body):
+    """a C2 code's id: FNV-1a over its address and instructions, big-endian (gecko.c computes the same)"""
+    h = 2166136261
+    for w in [addr] + list(body):
+        for b in struct.pack(">I", w & 0xFFFFFFFF):
+            h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return h
+
+
 def writes(words):
     """(address, bytes) of the code's writes, as far as they can be known without running the game"""
     out = []
@@ -81,8 +91,11 @@ def writes(words):
                     out.append(((addr + k * step) & 0xFFFFFFFF, struct.pack(fmt, val & {0: 0xFF, 1: 0xFFFF, 2: 0xFFFFFFFF}[size])))
         elif kind == 0xC6:
             out.append((addr, struct.pack(">I", 0x48000000 | ((v - addr) & 0x03FFFFFC))))
-        elif t in (0xC0, 0xC2, 0xC3, 0xC4):
-            i += 2 * v   # its own PowerPC code: not ours to compile
+        elif t in (0xC2, 0xD2):   # insert: its own instructions run in place of the one at addr
+            out.append(("INSERT", addr, words[i:i + 2 * v]))
+            i += 2 * v
+        elif t in (0xC0, 0xC3, 0xC4, 0xD0, 0xD4):
+            i += 2 * v   # its own PowerPC code run another way: can't be compiled
         elif t in (0xF2, 0xF3, 0xF4, 0xF5, 0xF0):
             break
         elif t in (0xE0, 0xE2):
@@ -109,7 +122,14 @@ def main():
         for name, words in read_codes(ini):
             image = {}   # word address -> bytearray (this code's view of the code it writes)
             seen = set()
-            for addr, data in writes(words):
+            for wr in writes(words):
+                if wr[0] == "INSERT":   # a C2 code: the recompiler translates its instructions (INSERT ADDR ID WORDS)
+                    _, addr, body = wr
+                    addr = (addr & 0x3FFFFFFF) | 0x80000000
+                    if text_word(addr & ~3) is not None and body:
+                        lines.append(f"INSERT {addr:08X} {insert_id(addr, body):08X} " + " ".join(f"{w:08X}" for w in body) + f"  # {name}\n")
+                    continue
+                addr, data = wr
                 touched = set()
                 for k, b in enumerate(data):
                     p = ((addr + k) & 0x3FFFFFFF) | 0x80000000   # uncached mirror: the same code

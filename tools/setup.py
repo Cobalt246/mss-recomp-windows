@@ -156,17 +156,56 @@ def main():
     patches = os.path.join(a.build, "gecko_patches.txt")
     run([sys.executable, os.path.join(HERE, "gecko_patches.py"), dol, gecko_ini, patches])
 
-    # 7: recompile (unless build/gen is newer than everything it comes from); only changed files are
-    #    rewritten, so make recompiles just those
+    # 7: recompile the game as it is (build/gen -> build/mss), unless build/gen is newer than everything it
+    #    comes from; only changed files are rewritten, so make recompiles just those
+    recomp = [sys.executable, os.path.join(HERE, "ppcrecomp.py"), dol, symbols]
     out = os.path.join(gen, ".done")
-    inputs = [dol, symbols, patches, os.path.join(HERE, "ppcrecomp.py"), os.path.join(HERE, "rmbe01_names.txt"),
+    inputs = [dol, symbols, os.path.join(HERE, "ppcrecomp.py"), os.path.join(HERE, "rmbe01_names.txt"),
               os.path.join(HERE, "ref_names.txt")]
     if a.force_gen or not os.path.isfile(out) or os.path.getmtime(out) < max(map(os.path.getmtime, inputs)):
         log("recompiling main.dol to C (a few minutes)")
-        run([sys.executable, os.path.join(HERE, "ppcrecomp.py"), dol, symbols, gen, "--names", names, "--patches", patches])
+        run(recomp + [gen, "--names", names])
         open(out, "w").close()
     else:
         log("build/gen is up to date")
+    stale = os.path.join(gen, "gen_gecko.c")   # (from builds that compiled codes into the game itself)
+    if os.path.isfile(stale):
+        os.remove(stale)
+
+    # 8: the codes build (build/gen-gecko -> build/mss-gecko, the Cheats tab's "Play with codes"): the game
+    #    again with the codes' instructions compiled in. build/gen-gecko only keeps the files that differ from
+    #    build/gen (the rest of the codes build is the game's own objects), so it costs a few files.
+    full = os.path.join(build, "gen-gecko-full")
+    ggen = os.path.join(build, "gen-gecko")
+    if os.path.getsize(patches) if os.path.isfile(patches) else 0:
+        out = os.path.join(full, ".done")
+        if a.force_gen or not os.path.isfile(out) or os.path.getmtime(out) < max(map(os.path.getmtime, inputs + [patches])):
+            log("recompiling the codes build")
+            run(recomp + [full, "--names", names, "--patches", patches])
+            open(out, "w").close()
+        os.makedirs(ggen, exist_ok=True)
+        keep = set()
+        for fn in sorted(os.listdir(full)):
+            if not fn.endswith(".c"):
+                continue
+            src = open(os.path.join(full, fn)).read()
+            mine = os.path.join(gen, fn)
+            if fn in ("functab.c", "gen_gecko.c") or not os.path.isfile(mine) or open(mine).read() != src:
+                keep.add(fn)
+                dst = os.path.join(ggen, fn)
+                if not os.path.isfile(dst) or open(dst).read() != src:
+                    with open(dst, "w") as f:
+                        f.write(src)
+        for fn in os.listdir(ggen):
+            if fn not in keep:
+                os.remove(os.path.join(ggen, fn))
+        log(f"codes build: {len(keep)} files differ from the game's")
+    else:
+        for d in (ggen, full):
+            shutil.rmtree(d, ignore_errors=True)
+        for exe in ("mss-gecko", "mss-gecko.exe"):
+            if os.path.isfile(os.path.join(build, exe)):
+                os.remove(os.path.join(build, exe))
 
     # every host replacement must have found its guest function
     hdr = open(os.path.join(gen, "names.h")).read()

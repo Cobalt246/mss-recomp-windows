@@ -379,6 +379,7 @@ class Launcher : Form {
 
     Launcher() {
         Text = "Mario Super Sluggers";
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }   // the baseball (launcher.ico, built into the .exe)
         Font = new Font("Segoe UI", 9.5f);
         ClientSize = new Size(760, 620);
         MinimumSize = new Size(560, 420);

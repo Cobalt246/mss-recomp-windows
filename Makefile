@@ -65,8 +65,8 @@ build/obj-gecko/%.o: build/gen-gecko/%.c runtime/cpu.h
 	@mkdir -p build/obj-gecko
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/Launcher.exe: tools/launcher/Launcher.cs | build/obj
-	"$(CSC)" -nologo -target:winexe '-out:build\Launcher.exe' -r:System.Windows.Forms.dll -r:System.Drawing.dll 'tools\launcher\Launcher.cs'
+build/Launcher.exe: tools/launcher/Launcher.cs tools/launcher/launcher.ico | build/obj
+	"$(CSC)" -nologo -target:winexe '-out:build\Launcher.exe' '-win32icon:tools\launcher\launcher.ico' -r:System.Windows.Forms.dll -r:System.Drawing.dll 'tools\launcher\Launcher.cs'
 
 # Windows: the SDL DLLs next to the .exe, so build/ runs outside the MSYS2 shell too
 build/%.dll: $(DLL_DIR)%.dll

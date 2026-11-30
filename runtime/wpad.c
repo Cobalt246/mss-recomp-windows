@@ -125,7 +125,6 @@ static float pptr[4][2];   /* pointers of players without the mouse */
 static void build_frame(int pl, int ch, WiiFrame *f) {
     memset(f, 0, sizeof *f);
     int mode = input_player_mode(pl);
-    if (!controls_own() && pl == 0) mode = MODE_GAMEPAD;   /* RT_CONTROLS=wii: the game's schemes, menu actions */
     f->mode = (u8)mode;
     if (mode == MODE_OFF) return;
     if (mode == MODE_REAL) {
@@ -139,12 +138,7 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
     u16 btn = 0;
     float nx = 0, ny = 0, pdx = 0, pdy = 0, rest[3] = {0, 0, 1};
     int nc = 0, nz = 0, shake = 0, nunchuk = 1, gesture = 0;
-    if (mode == MODE_GAMEPAD) {
-        ControlsOut o;
-        controls_tick(pl, ch, &o);
-        btn = o.buttons; nx = o.nc_x; ny = o.nc_y; nc = o.nc_c; nz = o.nc_z; shake = o.shake; pdx = o.ptr_dx; pdy = o.ptr_dy;
-        nunchuk = controls_nunchuk();
-    } else {   /* MODE_WIIMOTE: the buttons themselves */
+    {   /* MODE_WIIMOTE: the buttons themselves */
 #define V(a) input_value_p(pl, ACT_##a)
 #define H(a) input_pressed_p(pl, ACT_##a)
         static const struct { Action a; u16 bit; } B[] = {

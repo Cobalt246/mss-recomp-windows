@@ -46,7 +46,7 @@ typedef struct {
     s16 acc[3];             /* WPAD units, ~100 per g */
     s8 nc_x, nc_y;          /* Nunchuk stick, about -100..100 (+y up, as WPAD has it) */
     u8 flags;               /* WF_* */
-    u8 mode;                /* the player's control mode (MODE_*): how the game's scheme questions are answered */
+    u8 mode;                /* the player's control mode (MODE_*) */
     float ir_x, ir_y;       /* WF_IR: the pointer, -1..1 (emulated) */
     s16 nc_acc[3];          /* WF_NCACC: Nunchuk accelerometer, WPAD units */
     u16 dot[4][2];          /* WF_RAWIR: the IR camera's points (x 0..1023, y 0..767; x 1023 = none) */
@@ -57,16 +57,7 @@ int wpad_channel_of(int pl);         /* the Wii Remote channel player pl's input
 /* a real Wii Remote paired with Windows (wiimote_hid.c) */
 int wiimote_hid_frame(int idx, WiiFrame *f);   /* this retrace's state; 0 if that remote isn't connected */
 void wiimote_hid_set(int idx, int rumble, int player);   /* motor and player LED */
-/* controls.c: what the bound actions make the game read this tick */
-typedef struct {
-    u16 buttons;            /* Wii Remote buttons */
-    float nc_x, nc_y;       /* Nunchuk stick, -1..1 (+y down) */
-    int nc_c, nc_z;
-    float ptr_dx, ptr_dy;   /* pointer movement, -1..1 per tick (scaled by the caller) */
-    int shake;              /* start a swing / shake */
-} ControlsOut;
-int controls_own(void);             /* our control scheme (default) or the game's own (RT_CONTROLS=wii) */
-int controls_nunchuk(void);         /* a Nunchuk is attached */
+/* controls.c */
 void controls_init(void);
 void gecko_tick(void);
 /* unlock.c */
@@ -78,14 +69,6 @@ void unlock_memory(void);
 void unlock_nand_root(char *root, size_t n);              /* gecko.c: run the enabled Gecko codes */
 void controls_begin_tick(void);     /* once per retrace, before the players' remotes */
 int controls_in_menu(int ch);       /* that player is outside a match */
-void controls_tick(int pl, int ch, ControlsOut *out);   /* mode 1: player pl's actions for the remote on channel ch */
-/* the game's Wii button icons, which glyphs.c redraws with the bound inputs */
-enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_SHAKE, GI_COUNT };
-int controls_glyph_actions(int icon, int out[4]);   /* the actions an icon stands for now (Action ids) */
-/* glyphs.c: the button font texture redrawn with the bound inputs (render thread) */
-int glyphs_is_button_font(int fmt, int w, int h, unsigned hash);
-unsigned glyphs_signature(void);    /* changes when the icons should look different */
-unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int *ow, int *oh);   /* malloc'd */
 /* texpack.c: texture packs (Dolphin-style names) and texture dumps */
 int texpack_active(void);
 int texpack_dumping(void);

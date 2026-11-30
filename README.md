@@ -48,55 +48,29 @@ pick the player at the top):
 
 | Mode | What it is |
 |---|---|
-| **Context Sensitive** | this port's controls (below): every action bindable, the Nunchuk scheme with batting and pitching sideways; the game's Controls screen can't change it |
-| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. The defaults are laid out for the remote held sideways (d-pad / left stick = its d-pad as you see it, A = 2, X = 1; motions unbound, Nunchuk unplugged); "Flip D-pad in menus" turns that d-pad back upright in menus (outside a match, and the pause menu), which read it upright; the game shows its own Wii button icons |
+| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. The defaults are laid out for the remote held sideways (d-pad / left stick = its d-pad as you see it, A = 2, X = 1; motions unbound, Nunchuk unplugged); "Flip D-pad in menus" turns that d-pad back upright in menus outside a match, which read it upright (the pause menu reads it sideways itself); the game shows its own Wii button icons |
 | **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
 
 Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,
 controller 1-4 (in the order Windows lists them; the launcher shows their names) or Wii Remote 1-4.
-Player 1 starts as Context Sensitive on any device; the others are off until set up. In netplay everybody plays
+Player 1 starts as an Emulated Wii Remote on any device; the others are off until set up. In netplay everybody plays
 with their own Player 1 settings.
 
-Every action in the game has its own binding, and any key, mouse button or controller input can be
-bound to it: Xbox (XInput) and PlayStation / Switch pads by name, any other (DirectInput) controller by
-its raw buttons, sticks, triggers and hats. Several actions can share an input; each one only works in
-its part of the game (Swing only while batting, Confirm only in menus, ...).
-
-Set them up in the launcher's **Controls** tab: double-click an action and press the key, mouse button
-or controller input; right-click to remove one or reset it. They're saved in
+Any key, mouse button or controller input can be bound to a Wii Remote or Nunchuk input: Xbox (XInput)
+and PlayStation / Switch pads by name, any other (DirectInput) controller by its raw buttons, sticks,
+triggers and hats. Set them up in the launcher's **Controls** tab: double-click an action and press the
+key, mouse button or controller input; right-click to remove one or reset it. They're saved in
 `%APPDATA%\mss-recomp\controls.ini`, which can also be edited by hand (delete it to get the defaults back).
 
-| Part of the game | Actions |
-|---|---|
-| Menus | Confirm, Back, Up / Down / Left / Right, Pointer up / down / left / right (the mouse always moves the pointer too) |
-| General | Pause (+), Minus (−), HOME menu |
-| Batting | Swing (tap: slap; hold: wind up, release: swing), Bunt (hold), Star swing, Move left / right, Move to center |
-| Pitching | Pitch (tap: throw; hold: wind up / charge, release: throw), Star pitch, Curve left / right, Changeup, Move left / right / to center |
-| Fielding | Move up / down / left / right (also picks the base to throw to), Throw, Dash (mash), Jump, Attack, Swap fielder |
-| Baserunning | Advance all, Return all, Dash (mash), Choose 1st / 2nd / 3rd / home |
-| Items | Aim up / down / left / right, Fire |
-| Wii buttons | Wii Remote A, B, 1, 2, Nunchuk C, Z, Shake: for close plays ("press the button shown") and anything else |
-
-The defaults are a starting point (controller: Cross / A = confirm, swing, pitch, throw, advance; Circle /
-B = back, return runners; Square / X = dash, bunt; Triangle / Y = star swing / pitch, jump; left stick =
-move; right stick = pointer; keyboard: Space, arrows, WASD, Z, ...). The pointer follows the mouse
-exactly (the Wii's pointer smoothing is off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
-
-**Button icons** (Context Sensitive players): the game's Wii Remote button icons (in menus, hints and the control guides) are
-redrawn with your own controls: the icon for "A" in a menu shows your Confirm binding, the "2" while
-batting shows your Swing binding, and so on. They follow the device you're using: Xbox letters,
-PlayStation shapes, Nintendo letters, or keyboard keys and mouse buttons. The launcher's Game tab can fix
-one style, or bring back the game's own Wii Remote icons.
-
-How it works: the game itself only understands a Wii Remote, in three styles. The runtime plays it
-with the Nunchuk style everywhere (so fielders and runners are yours and Toy Field works) and switches
-to the sideways style for batting and pitching (tap / hold swings and pitches), feeding the game only
-the inputs of the style in use; for Context Sensitive players the in-game Controls screen has no effect.
-`RT_CONTROLS=wii` turns this off and gives the game's own styles, as on a Wii.
+The defaults (the remote held sideways): controller A = 2, X = 1, Y = A, RT = B, d-pad / left stick = the
+remote's d-pad as you see it, right stick = pointer, Start / Back / Guide = + / − / HOME, LB / LT = Nunchuk
+C / Z; keyboard: Space = 2, X = 1, E = A, Left Shift = B, arrows = d-pad, WASD = Nunchuk stick. The game
+shows its own Wii button icons. The pointer follows the mouse exactly (the Wii's pointer smoothing is
+off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
 
 ## Settings
 
-The launcher's **Game** tab: fullscreen, 4:3, internal resolution, the button icon style, texture packs, controller rumble, and a log window for troubleshooting
+The launcher's **Game** tab: fullscreen, 4:3, internal resolution, texture packs, controller rumble, and a log window for troubleshooting
 (otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
 folders. Without the launcher, `mss.exe` reads the same options as environment variables:
 
@@ -107,8 +81,6 @@ folders. Without the launcher, `mss.exe` reads the same options as environment v
 | `RT_SCALE=N` | internal resolution N × the console's 528 lines (default: follows the window height) |
 | `RT_ASPECT_OFF=1` | stretch the picture instead of adapting the view to the window shape |
 | `RT_MODS=a.dll;b.dll` | load mods |
-| `RT_CONTROLS=wii` | the game's own Wii Remote control styles instead of the bindings |
-| `RT_GLYPHS=xbox` | button icons in one style (`xbox`, `ps`, `nintendo`, `keyboard`), or `off` for the Wii Remote icons |
 | `RT_RUMBLE=0` | no controller rumble (the game's Wii Remote rumble goes to every connected controller) |
 | `RT_TEXDUMP=1`, `RT_TEXPACKS=0` | dump the game's textures as PNGs / don't load texture packs (see Texture packs) |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
@@ -176,7 +148,7 @@ run `build-windows.bat` again.
 
 - Only the USA disc (RMBE01) is supported: the function names in `tools/rmbe01_names.txt` are addresses
   in that build.
-- Real Wii Remotes (control mode 3): no speaker sounds, no Wii MotionPlus.
+- Real Wii Remotes: no speaker sounds, no Wii MotionPlus.
 - A few of the original project's debugging tools are Linux-only: the host profiler (`RT_HOSTPROF`),
   data watchpoints (`RT_WATCH`) and the `kill -USR1` thread dump (use `RT_DUMP_AFTER=<seconds>`).
 - The code still builds on Linux, but this fork is tested and documented for Windows only.
@@ -191,9 +163,8 @@ run `build-windows.bat` again.
 - `runtime/threads.c` – guest threads as host coroutines (fibers on Windows); interrupts at safe points
 - `runtime/disc.c`, `hle.c`, `ios.c` – disc access through the FST; SDK replacements; NAND saves
 - `runtime/wiimote_hid.c` – real Wii Remotes paired with Windows (HID reports: buttons, accelerometer, IR, Nunchuk, rumble, LEDs)
-- `runtime/input.c`, `controls.c` – the action bindings (keyboard, mouse, XInput / DirectInput) and their
-  translation into the game's Wii Remote / Nunchuk styles, part by part of a match
-- `runtime/glyphs.c` – the game's button icons redrawn with the bound inputs
+- `runtime/input.c`, `wpad.c`, `controls.c` – the bindings (keyboard, mouse, XInput / DirectInput) and each
+  player's emulated Wii Remote / Nunchuk built from them
 - `runtime/gecko.c` – Gecko codes (cheats), run at every retrace
 - `runtime/texpack.c` – texture packs and dumps (Dolphin-style names, PNG through Windows' GDI+)
 - `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)
@@ -206,8 +177,7 @@ run `build-windows.bat` again.
 
 `RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_PADLOG`, `RT_FPS`, `RT_DUMP_AFTER=<s>` (thread dump),
 `RT_DETERMINISTIC` (virtual time, reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted Wii Remote
-input, see `runtime/wpad.c`; `RT_INPUT_FRAMES=1` times it by frame), `RT_ACTIONS="from-to:bat_swing,...;..."`
-(scripted actions, by frame), `RT_CTLLOG` (which part of the game the controls think is active),
-`RT_SNAP=f1,f2@dir` (memory snapshots for diffing), `RT_STYLE=0/1` (with `RT_CONTROLS=wii`: force the
-upright / sideways style). The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from
+input, see `runtime/wpad.c`; `RT_INPUT_FRAMES=1` times it by frame), `RT_ACTIONS="from-to:wm_2,...;..."`
+(scripted actions, by frame), `RT_SNAP=f1,f2@dir` (memory snapshots for diffing), `RT_STYLE=0/1` (force
+the upright / sideways style). The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from
 an **MSYS2 UCRT64** terminal (Start menu), which `build-windows.bat` installed.

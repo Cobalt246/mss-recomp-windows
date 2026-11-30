@@ -48,7 +48,7 @@ pick the player at the top):
 
 | Mode | What it is |
 |---|---|
-| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. "Rotate the d-pad" toggles the d-pad between upright and the remote held sideways, like Dolphin's Toggle Sideways (it starts upright). Nothing is bound to start with (the launcher warns if you press Play without any binds); the game shows its own Wii button icons |
+| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. "Sideways D-Pad Toggle" switches the d-pad between upright and the remote held sideways, like Dolphin's Toggle Sideways (it starts upright). Nothing is bound to start with (the launcher warns if you press Play without any binds); the game shows its own Wii button icons |
 | **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
 
 Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,

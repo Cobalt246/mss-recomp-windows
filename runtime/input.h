@@ -21,7 +21,7 @@
     X(WM_DOWN,         "D-pad down", "Wiimote Buttons") \
     X(WM_LEFT,         "D-pad left", "Wiimote Buttons") \
     X(WM_RIGHT,        "D-pad right", "Wiimote Buttons") \
-    X(WM_ROTATE,       "Rotate the d-pad (toggle: upright / sideways)", "Wiimote Buttons") \
+    X(WM_ROTATE,       "Sideways D-Pad Toggle", "Wiimote Buttons") \
     X(NC_C,            "Nunchuk C", "Nunchuck") \
     X(NC_Z,            "Nunchuk Z", "Nunchuck") \
     X(NC_UP,           "Nunchuk stick up", "Nunchuck") \
@@ -32,13 +32,13 @@
     X(WM_POINT_DOWN,   "Pointer down", "Pointer") \
     X(WM_POINT_LEFT,   "Pointer left", "Pointer") \
     X(WM_POINT_RIGHT,  "Pointer right", "Pointer") \
-    X(WM_SHAKE,        "Shake (dash, cheer)", "Motion") \
-    X(WM_SWING,        "Swing sideways (batting)", "Motion") \
-    X(WM_THROW,        "Swing down, overhand (pitching: once to pull up, again to throw; fielders' throws)", "Motion") \
+    X(WM_SHAKE,        "Shake", "Motion") \
+    X(WM_SWING,        "Swing Sideways", "Motion") \
+    X(WM_THROW,        "Swing Down", "Motion") \
     X(WM_TILT_LEFT,    "Tilt left", "Motion") \
     X(WM_TILT_RIGHT,   "Tilt right", "Motion") \
-    X(WM_TILT_UP,      "Tilt up (point the tip up)", "Motion") \
-    X(WM_TILT_DOWN,    "Tilt down (point the tip down)", "Motion")
+    X(WM_TILT_UP,      "Tilt Up", "Motion") \
+    X(WM_TILT_DOWN,    "Tilt Down", "Motion")
 
 typedef enum {
 #define X(id, label, group) ACT_##id,

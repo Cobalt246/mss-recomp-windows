@@ -14,8 +14,10 @@ image of the **USA release (RMBE01)** as a `.wbfs`, `.iso` or `.rvz` file.
 You'll need 64-bit Windows 10 (version 1803) or newer, a graphics driver with OpenGL 4.4, and about
 3 GB of free space.
 
-1. On this page, click the green **Code** button, then **Download ZIP**. Right-click the ZIP and choose
-   **Extract All**. Put the folder somewhere it can stay, like Documents.
+1. Go to the [**Releases**](https://github.com/Cobalt246/mss-recomp-windows/releases) page and, under the
+   newest release, download the `mss-recomp-windows-<version>.zip` file from **Assets** (not the
+   "Source code" links, and not the green **Code** button, which gets whatever's in progress). Right-click
+   the ZIP and choose **Extract All**. Put the folder somewhere it can stay, like Documents.
 2. Drag your disc image onto **`build-windows.bat`** in that folder (or double-click it and pick the
    disc image when it asks).
 
@@ -31,8 +33,8 @@ You'll need 64-bit Windows 10 (version 1803) or newer, a graphics driver with Op
 
 The `build` folder has everything the game needs, so you can move or copy it on its own.
 
-**Updating:** download the new ZIP, extract it, and drag your disc image onto `build-windows.bat` in
-the new folder. Your saves, controls and cheats live in `%APPDATA%\mss-recomp`, so they carry over.
+**Updating:** download the newest ZIP from [Releases](https://github.com/Cobalt246/mss-recomp-windows/releases),
+extract it, and drag your disc image onto `build-windows.bat` in the new folder. Your saves, controls and cheats live in `%APPDATA%\mss-recomp`, so they carry over.
 
 ## The launcher
 

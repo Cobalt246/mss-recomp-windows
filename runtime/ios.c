@@ -133,7 +133,16 @@ void ios_init(void) {
     mkdirs(p);
     host_path("/title/00000001/00000002/data/setting.txt", p, sizeof p);
     if (access(p, F_OK)) write_default_setting(p);
-    if (unlock_on()) { host_path("/title/00010000/524d4245/data/gamedata", p, sizeof p); unlock_save_file(p); }
+    if (unlock_on()) {
+        host_path("/title/00010000/524d4245/data/gamedata", p, sizeof p);
+        unlock_save_file(p);
+        for (int i = 0; i < 3; i++) {   /* the files' pictures: the built-in one */
+            char np[64];
+            snprintf(np, sizeof np, "/title/00010000/524d4245/data/oekaki_%d", i);
+            host_path(np, p, sizeof p);
+            unlock_picture_file(p);
+        }
+    }
     fprintf(stderr, "nand: %s\n", nand_root);
 }
 
@@ -204,6 +213,11 @@ static s32 do_close(s32 fd) {
         host_path(f->path, hp, sizeof hp);
         unlock_save_file(hp);
         unlock_memory();
+    }
+    if (f->kind == 2 && (f->mode & 2) && unlock_on() && unlock_is_picture(f->path)) {   /* a new file's drawing: the built-in one */
+        char hp[700];
+        host_path(f->path, hp, sizeof hp);
+        unlock_picture_file(hp);
     }
     return 0;
 }
@@ -307,6 +321,7 @@ static s32 fs_ioctl(Fd *f, u32 cmd, u32 in, u32 inlen, u32 out, u32 outlen) {
             }
         LOG("fs: rename %s -> %s = %d\n", p, p2, r);
         if (!r && unlock_on() && unlock_is_save(p2)) { unlock_save_file(hp2); unlock_memory(); }
+        if (!r && unlock_on() && unlock_is_picture(p2)) unlock_picture_file(hp2);
         return r ? FS_NOEXISTS : 0;
     }
     case 11: {   /* GETFILESTATS (on a file descriptor) */

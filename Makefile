@@ -72,6 +72,8 @@ SOURCE_HASH := $(shell cat runtime/*.c runtime/*.h tools/ppcrecomp.py 2>/dev/nul
 build/obj/rt_net.o: CFLAGS += -DRT_SOURCE_HASH=$(SOURCE_HASH)ull
 build/obj/rt_net.o: $(RT_SRC) $(wildcard runtime/*.h) tools/ppcrecomp.py
 
+build/obj/rt_unlock.o: runtime/unlock_picture.h   # the built-in picture (tools/unlock_picture.py)
+
 GEN:
 	$(PYTHON) tools/setup.py --force-gen "$(or $(GAME),build/disc)"
 

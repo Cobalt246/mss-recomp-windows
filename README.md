@@ -77,9 +77,10 @@ the session without changing anyone's own. Details and status: [docs/NETPLAY.md]
 
 The launcher's **Game** tab: fullscreen, 4:3, internal resolution, texture packs, controller rumble, and a log window for troubleshooting
 (otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
-folders. **Save file picture...** replaces the drawing shown next to a save file on the file select screen
-(your save or the "Unlock everything" one) with any image, in the game's 16 drawing colours; the old one is
-kept in `picture-backups`. Without the launcher, `mss.exe` reads the same options as environment variables:
+folders. **Save file picture...** replaces the drawing shown next to one of your save files on the file
+select screen with any image, in the game's 16 drawing colours; the old one is kept in `picture-backups`.
+(The "Unlock everything" save has its own built-in picture: `python tools/unlock_picture.py image.png`
+makes `runtime/unlock_picture.h` from an image, then rebuild.) Without the launcher, `mss.exe` reads the same options as environment variables:
 
 | Option | Effect |
 |---|---|

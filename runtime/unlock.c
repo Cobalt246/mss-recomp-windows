@@ -9,7 +9,12 @@
  * so is everything else (records, Challenge-mode slots, drawings).
  *
  * With the option on, the game runs on its own NAND folder (nand-unlocked, a copy of your nand
- * folder the first time), and the table is applied to the save whenever it is loaded or saved. */
+ * folder the first time), and the table is applied to the save whenever it is loaded or saved.
+ *
+ * Its files' pictures (the drawings on the file select screen, oekaki_0-2) are replaced by a built-in
+ * one, unlock_picture.h (made with tools/unlock_picture.py). A picture file: a 0x60-byte header, the
+ * drawing palette (16 x RGB565) at 0x40, a 256 x 256 C4 image (8 x 8 tiles) at 0x60, the sum of the
+ * big-endian 32-bit words before it at 0x8060, zeros to 0x8080. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +30,8 @@
 #define SUM_AT 0x6000
 #define BLOCK_AT 0x1BD7         /* the progress block's place in the file */
 #define BLOCK_PTR 0x80795EC0u   /* where the game keeps its address in memory */
+#define PIC_SIZE 0x8080
+#include "unlock_picture.h"
 
 static const struct { u16 off; u8 n, v; } TABLE[] = {
     {0x01E, 19, 0x01},
@@ -96,6 +103,48 @@ void unlock_memory(void) {
 /* is this NAND path the save file? */
 int unlock_is_save(const char *nand_path) {
     return !strcmp(nand_path, "/title/00010000/524d4245/data/gamedata");
+}
+
+/* is this NAND path (leading / optional) one of the files' pictures? */
+int unlock_is_picture(const char *nand_path) {
+    if (*nand_path == '/') nand_path++;
+    return !strncmp(nand_path, "title/00010000/524d4245/data/oekaki_", 36) && nand_path[36] >= '0' && nand_path[36] <= '2' && !nand_path[37];
+}
+
+/* a picture file's bytes replaced by the built-in picture; 0 if there is none or it isn't one */
+int unlock_picture_bytes(u8 *d, size_t len) {
+#if UNLOCK_PICTURE
+    if (len != PIC_SIZE) return 0;
+    static const u8 head[32] = {0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60, 0x00, 0x00, 0x00, 0x40, 0x01, 0x00, 0x01, 0x00,
+                                0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x10, 0x01, 0x00};
+    static const u16 pal[16] = {0x0020, 0x8C71, 0xEDF1, 0x6960, 0xB020, 0xDB21, 0xE700, 0x1CA0,
+                                0x12E0, 0x35B1, 0x051B, 0x0234, 0x286E, 0x894F, 0xE435, 0xEF7E};
+    memset(d, 0, PIC_SIZE);
+    memcpy(d, head, sizeof head);
+    for (int i = 0; i < 16; i++) { d[0x40 + 2 * i] = (u8)(pal[i] >> 8); d[0x41 + 2 * i] = (u8)pal[i]; }
+    memcpy(d + 0x60, UNLOCK_PICTURE_PIXELS, 0x8000);
+    u32 s = 0;
+    for (int i = 0; i < 0x8060; i += 4) s += (u32)d[i] << 24 | (u32)d[i + 1] << 16 | (u32)d[i + 2] << 8 | d[i + 3];
+    d[0x8060] = (u8)(s >> 24); d[0x8061] = (u8)(s >> 16); d[0x8062] = (u8)(s >> 8); d[0x8063] = (u8)s;
+    return 1;
+#else
+    (void)d; (void)len;
+    return 0;
+#endif
+}
+
+/* the picture file on disk (host path), replaced in place if it's there and different */
+void unlock_picture_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    static u8 d[PIC_SIZE + 1], want[PIC_SIZE];
+    size_t n = fread(d, 1, sizeof d, f);
+    fclose(f);
+    if (n != PIC_SIZE || !unlock_picture_bytes(want, PIC_SIZE) || !memcmp(d, want, PIC_SIZE)) return;
+    f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(want, 1, PIC_SIZE, f);
+    fclose(f);
 }
 
 #ifdef _WIN32

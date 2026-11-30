@@ -258,10 +258,11 @@ static class Picture {
     }
 }
 
-// "Save file picture...": pick a save (yours or the "Unlock everything" one) and a file, choose an image
+// "Save file picture...": pick one of your save's files, choose an image (the "Unlock everything" save has
+// its own built-in picture: runtime/unlock_picture.h)
 class PictureDialog : Form {
     readonly string data;
-    ComboBox saveBox, slotBox;
+    ComboBox slotBox;
     CheckBox dither;
     PictureBox now, next;
     Label status;
@@ -277,8 +278,6 @@ class PictureDialog : Form {
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Padding = new Padding(10) };
-        saveBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 256 };
-        saveBox.Items.AddRange(new object[] { "Your save", "The \"Unlock everything\" save" });
         slotBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 256 };
         slotBox.Items.AddRange(new object[] { "File 1", "File 2", "File 3" });
         dither = new CheckBox { Text = "Dither (smoother for photos)", AutoSize = true };
@@ -288,8 +287,7 @@ class PictureDialog : Form {
         var apply = new Button { Text = "Use this picture", AutoSize = true };
         var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
         status = new Label { AutoSize = true, MaximumSize = new Size(530, 0) };
-        t.Controls.Add(saveBox, 0, 0);
-        t.Controls.Add(slotBox, 1, 0);
+        t.Controls.Add(slotBox, 0, 0);
         t.Controls.Add(new Label { Text = "Now", AutoSize = true }, 0, 1);
         t.Controls.Add(new Label { Text = "New (the game's 16 drawing colours)", AutoSize = true }, 1, 1);
         t.Controls.Add(now, 0, 2);
@@ -302,9 +300,7 @@ class PictureDialog : Form {
         t.SetColumnSpan(status, 2);
         Controls.Add(t);
         CancelButton = close;
-        saveBox.SelectedIndex = Directory.Exists(Path.Combine(data, "nand-unlocked")) ? 1 : 0;
         slotBox.SelectedIndex = 0;
-        saveBox.SelectedIndexChanged += (s, e) => ShowNow();
         slotBox.SelectedIndexChanged += (s, e) => ShowNow();
         dither.CheckedChanged += (s, e) => Preview();
         choose.Click += (s, e) => {
@@ -319,17 +315,13 @@ class PictureDialog : Form {
     }
 
     string FilePath() {
-        return Path.Combine(data, saveBox.SelectedIndex == 1 ? "nand-unlocked" : "nand", "title", "00010000", "524d4245", "data",
+        return Path.Combine(data, "nand", "title", "00010000", "524d4245", "data",
                             "oekaki_" + slotBox.SelectedIndex);
     }
 
     void ShowNow() {
         string f = FilePath();
         now.Image = null;
-        if (saveBox.SelectedIndex == 1 && !Directory.Exists(Path.Combine(data, "nand-unlocked"))) {
-            status.Text = "There's no \"Unlock everything\" save yet: play once with that option on first.";
-            return;
-        }
         if (!File.Exists(f)) { status.Text = "This file has no picture yet (make the save file in the game first)."; return; }
         try { now.Image = Picture.Decode(File.ReadAllBytes(f)); status.Text = ""; } catch (Exception ex) { status.Text = ex.Message; }
     }
@@ -347,7 +339,7 @@ class PictureDialog : Form {
             // the picture before, outside the save folder (the game and netplay see everything in there)
             string bak = Path.Combine(data, "picture-backups");
             Directory.CreateDirectory(bak);
-            bak = Path.Combine(bak, (saveBox.SelectedIndex == 1 ? "unlocked-" : "") + "file" + (slotBox.SelectedIndex + 1) + "-" +
+            bak = Path.Combine(bak, "file" + (slotBox.SelectedIndex + 1) + "-" +
                                     DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".oekaki");
             File.Copy(f, bak, true);
             File.WriteAllBytes(f, Picture.Encode(idx));

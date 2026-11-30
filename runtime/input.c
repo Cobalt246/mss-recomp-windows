@@ -15,34 +15,8 @@ static const struct { const char *id, *label, *group; } ACT[ACT_COUNT] = {
 };
 const char *input_action_id(Action a) { return ACT[a].id; }
 
-/* default bindings */
-static const char *DEFAULTS[ACT_COUNT] = {
-    /* a Wii Remote held sideways (d-pad under the left thumb, 1 and 2 under the right), as most
-     * people play this game; the d-pad / left stick as the player sees them: up = the remote's Right,
-     * down = Left, left = Up, right = Down. Motions and tilt unbound (the sideways scheme doesn't use them);
-     * the right stick / mouse point. Nunchuk: C / Z on LB / LT, its stick on the keyboard (unplugged by default). */
-    [ACT_WM_2] = "pad:a, key:Space",
-    [ACT_WM_1] = "pad:x, key:X",
-    [ACT_WM_A] = "pad:y, key:E, mouse:left",
-    [ACT_WM_B] = "pad:rt, key:Left Shift, mouse:right",
-    [ACT_WM_PLUS] = "pad:start, key:Return",
-    [ACT_WM_MINUS] = "pad:back, key:Tab",
-    [ACT_WM_HOME] = "pad:guide, key:H",
-    [ACT_WM_RIGHT] = "pad:up, pad:ly-, key:Up",
-    [ACT_WM_LEFT] = "pad:down, pad:ly+, key:Down",
-    [ACT_WM_UP] = "pad:left, pad:lx-, key:Left",
-    [ACT_WM_DOWN] = "pad:right, pad:lx+, key:Right",
-    [ACT_WM_POINT_UP] = "pad:ry-",
-    [ACT_WM_POINT_DOWN] = "pad:ry+",
-    [ACT_WM_POINT_LEFT] = "pad:rx-",
-    [ACT_WM_POINT_RIGHT] = "pad:rx+",
-    [ACT_NC_C] = "pad:lb, key:C",
-    [ACT_NC_Z] = "pad:lt, key:Z",
-    [ACT_NC_UP] = "key:W",
-    [ACT_NC_DOWN] = "key:S",
-    [ACT_NC_LEFT] = "key:A",
-    [ACT_NC_RIGHT] = "key:D",
-};
+/* default bindings: none, every player binds their own (the launcher warns about an unbound remote) */
+static const char *DEFAULTS[ACT_COUNT];
 
 /* ---------------------------------------------------------------- bindings */
 
@@ -57,11 +31,9 @@ enum { DEV_ANY, DEV_KEYBOARD, DEV_PAD1, DEV_WIIMOTE1 = DEV_PAD1 + 4, DEV_NONE = 
 static int pmode[NPL] = {MODE_WIIMOTE, MODE_OFF, MODE_OFF, MODE_OFF};
 static int pdev[NPL] = {DEV_ANY, DEV_PAD1 + 1, DEV_PAD1 + 2, DEV_PAD1 + 3};
 static int pnunchuk[NPL];          /* off by default: the sideways scheme */
-static int pflip[NPL] = {1, 1, 1, 1};
 static const char *MODE_NAMES[] = {"off", "wiimote", "wiimote", "real"};   /* by MODE_*; 1 was "context" / "gamepad" (removed) */
 int input_player_mode(int pl) { return pl >= 0 && pl < NPL ? pmode[pl] : MODE_OFF; }
 int input_player_nunchuk(int pl) { return pl >= 0 && pl < NPL && pnunchuk[pl]; }
-int input_player_flipmenu(int pl) { return pl >= 0 && pl < NPL && pflip[pl]; }
 int input_player_wiimote(int pl) { return pl >= 0 && pl < NPL && pdev[pl] >= DEV_WIIMOTE1 && pdev[pl] < DEV_NONE ? pdev[pl] - DEV_WIIMOTE1 : pl; }
 int input_player_mouse(int pl) {   /* the first player whose device takes in the keyboard and mouse */
     for (int i = 0; i < NPL; i++)
@@ -210,7 +182,7 @@ static void write_defaults(const char *path) {
     for (int pl = 0; pl < NPL; pl++) {
         char dn[16];
         dev_name(pdev[pl], dn, sizeof dn);
-        fprintf(f, "\n[Player %d]\nmode = %s\ndevice = %s\nnunchuk = %d\nflipmenu = %d\n", pl + 1, MODE_NAMES[pmode[pl]], dn, pnunchuk[pl], pflip[pl]);
+        fprintf(f, "\n[Player %d]\nmode = %s\ndevice = %s\nnunchuk = %d\n", pl + 1, MODE_NAMES[pmode[pl]], dn, pnunchuk[pl]);
         const char *group = "";
         for (int a = 0; a < ACT_COUNT; a++) {
             if (strcmp(group, ACT[a].group)) { group = ACT[a].group; fprintf(f, "\n# %s\n", group); }
@@ -267,7 +239,6 @@ void input_init(void) {
         }
         if (!strcasecmp(k, "device")) { pdev[pl] = dev_parse(v); continue; }
         if (!strcasecmp(k, "nunchuk")) { pnunchuk[pl] = atoi(v) != 0; continue; }
-        if (!strcasecmp(k, "flipmenu")) { pflip[pl] = atoi(v) != 0; continue; }
         for (int a = 0; a < ACT_COUNT; a++)
             if (!strcasecmp(k, ACT[a].id)) set_bindings(pl, (Action)a, v);
     }

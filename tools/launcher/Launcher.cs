@@ -23,7 +23,7 @@ class ActionInfo {
 // one player's controls: mode, device, and their bindings (by action id)
 class PlayerCfg {
     public string Mode = "off", Device = "none";
-    public bool Nunchuk = false, FlipMenu = true;
+    public bool Nunchuk = false;
     public Dictionary<string, List<string>> Binds = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -168,9 +168,10 @@ class Launcher : Form {
     readonly Dictionary<string, string> options = new Dictionary<string, string>();
     readonly PlayerCfg[] players = new PlayerCfg[4];
     int cur;   // the player shown in the Controls tab
+    TabControl tabs;
     ListView list;
     ComboBox playerBox, modeBox, deviceBox;
-    CheckBox nunchukBox, flipBox;
+    CheckBox nunchukBox;
     Label modeHelp;
     bool filling;
     List<string> padNames = new List<string>();
@@ -191,7 +192,7 @@ class Launcher : Form {
         LoadControls();
         LoadOptions();
 
-        var tabs = new TabControl { Dock = DockStyle.Fill };
+        tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(ControlsPage());
         tabs.TabPages.Add(GamePage());
         tabs.TabPages.Add(CheatsPage());
@@ -276,7 +277,6 @@ class Launcher : Form {
             if (id == "mode") { players[pl].Mode = v == "off" || v == "real" ? v : "wiimote"; continue; }   // (the removed "context" / "gamepad": an emulated remote)
             if (id == "device") { players[pl].Device = v; continue; }
             if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
-            if (id == "flipmenu") { players[pl].FlipMenu = v != "0"; continue; }
             foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) players[pl].Binds[a.Id] = SplitBindings(v);
         }
     }
@@ -285,7 +285,7 @@ class Launcher : Form {
         var sb = new StringBuilder();
         sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
         sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
-        sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file for the defaults.");
+        sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file to start over.");
         sb.AppendLine("# Each player: mode = off / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
         for (int i = 0; i < 4; i++) {
             var pc = players[i];
@@ -294,7 +294,6 @@ class Launcher : Form {
             sb.AppendLine("mode = " + pc.Mode);
             sb.AppendLine("device = " + pc.Device);
             sb.AppendLine("nunchuk = " + (pc.Nunchuk ? "1" : "0"));
-            sb.AppendLine("flipmenu = " + (pc.FlipMenu ? "1" : "0"));
             string group = null;
             foreach (var a in actions) {
                 if (a.Group != group) { group = a.Group; sb.AppendLine(); sb.AppendLine("# " + group); }
@@ -334,10 +333,8 @@ class Launcher : Form {
         deviceBox.Enabled = pc.Mode != "off";
         nunchukBox.Checked = pc.Nunchuk;
         nunchukBox.Visible = pc.Mode == "wiimote";
-        flipBox.Checked = pc.FlipMenu;
-        flipBox.Visible = pc.Mode == "wiimote";
         modeHelp.Text =
-            pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator (the defaults: the remote held sideways). " +
+            pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator (nothing is bound to start with). " +
                                    "Pick the scheme in the game's Controls screen. The game shows its own Wii button icons." :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
                                 "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :
@@ -356,22 +353,18 @@ class Launcher : Form {
         modeBox.Items.AddRange(MODE_LABELS);
         deviceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         nunchukBox = new CheckBox { Text = "Nunchuk plugged in", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-        flipBox = new CheckBox { Text = "Flip D-pad in menus", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-        new ToolTip().SetToolTip(flipBox, "The d-pad is bound as the remote is held sideways; menus outside a match read it upright, so it's turned back there (the pause menu reads it sideways itself).");
         modeHelp = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 6, 3, 6) };
         top.Controls.Add(playerBox, 0, 0);
         top.Controls.Add(modeBox, 1, 0);
         top.Controls.Add(new Label { Text = "Device", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, 0, 1);
         top.Controls.Add(deviceBox, 1, 1);
-        top.Controls.Add(flipBox, 2, 0);
-        top.Controls.Add(nunchukBox, 2, 1);
+        top.Controls.Add(nunchukBox, 2, 0);
         top.Controls.Add(modeHelp, 0, 2);
         top.SetColumnSpan(modeHelp, 4);
         playerBox.SelectedIndexChanged += (s, e) => { cur = playerBox.SelectedIndex; ShowPlayer(); };
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; ShowPlayer(); SaveControls(); };
         deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; SaveControls(); };
         nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
-        flipBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].FlipMenu = flipBox.Checked; SaveControls(); };
         list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
         list.Columns.Add("Action", 300);
         list.Columns.Add("Bound to", 420);
@@ -381,16 +374,16 @@ class Launcher : Form {
 
         var help = new Label {
             Dock = DockStyle.Top, Height = 44, Padding = new Padding(4),
-            Text = "Double-click an action to add a key, mouse button or controller input. Right-click to remove one or reset it."
+            Text = "Double-click an action to add a key, mouse button or controller input. Right-click to remove one."
         };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(2) };
         var add = new Button { Text = "Add binding...", AutoSize = true };
         add.Click += (s, e) => AddBinding();
         var clear = new Button { Text = "Clear", AutoSize = true };
         clear.Click += (s, e) => ClearSelected();
-        var reset = new Button { Text = "Reset all to defaults", AutoSize = true };
+        var reset = new Button { Text = "Clear all", AutoSize = true };
         reset.Click += (s, e) => {
-            if (MessageBox.Show("Put every one of Player " + (cur + 1) + "'s actions back to its default bindings?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            if (MessageBox.Show("Remove all of Player " + (cur + 1) + "'s bindings?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             foreach (var a in actions) players[cur].Binds[a.Id] = new List<string>(a.Defaults);
             FillList();
             SaveControls();
@@ -455,7 +448,6 @@ class Launcher : Form {
             m.Items.Add("Remove " + Names.Pretty(b), null, (s, e) => { Binds(a).Remove(bb); FillList(); SaveControls(); });
         }
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add("Reset to default", null, (s, e) => { players[cur].Binds[a.Id] = new List<string>(a.Defaults); FillList(); SaveControls(); });
         m.Items.Add("Clear", null, (s, e) => ClearSelected());
         return m;
     }
@@ -632,11 +624,35 @@ class Launcher : Form {
 
     // ---------------------------------------------------------------- play
 
+    // players on an emulated Wii Remote without a single binding can't do anything in the game: say so
+    // before starting it. false: the player chose to bind them first (the Controls tab is shown).
+    bool CheckBinds(int only = -1) {
+        var unbound = new List<int>();
+        for (int i = 0; i < 4; i++) {
+            if (only >= 0 && i != only) continue;
+            if (players[i].Mode != "wiimote") continue;
+            bool any = false;
+            foreach (var a in actions) { List<string> l; if (players[i].Binds.TryGetValue(a.Id, out l) && l.Count > 0) any = true; }
+            if (!any) unbound.Add(i);
+        }
+        if (unbound.Count == 0) return true;
+        var who = new List<string>();
+        foreach (int i in unbound) who.Add("Player " + (i + 1));
+        string msg = string.Join(" and ", who) + (unbound.Count > 1 ? " are" : " is") + " set to Emulated Wii Remote but " +
+                     (unbound.Count > 1 ? "have" : "has") + " no inputs bound, so " + (unbound.Count > 1 ? "they" : "that player") +
+                     " won't be able to do anything in the game.\r\n\r\nPlay anyway?";
+        if (MessageBox.Show(msg, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes) return true;
+        tabs.SelectedIndex = 0;
+        playerBox.SelectedIndex = unbound[0];
+        return false;
+    }
+
     void Play() {
         if (!File.Exists(Path.Combine(dir, "disc", "sys", "main.dol"))) {
             MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        if (!CheckBinds()) return;
         SaveControls();
         SaveOptions();
         SaveCheats();

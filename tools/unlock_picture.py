@@ -2,7 +2,8 @@
 
     python tools/unlock_picture.py file1.png file2.png file3.png [--dither]
         writes runtime/unlock_picture.h (+ a preview PNG next to each image); "-" for a file keeps
-        that file's own picture; "image.png@dither" dithers just that one (--dither: all of them)
+        that file's own picture; "image.png@dither" dithers just that one (--dither: all of them);
+        "image.png@grey" keeps grey parts black / grey / white (no coloured fringes on line art)
     python tools/unlock_picture.py --none    no built-in pictures (the files keep their own)
 
 Each image is scaled to fill 256 x 256 (centred, the overflow cropped) and matched to the game's 16
@@ -22,7 +23,10 @@ def rgb(v):
     return ((v >> 11 & 31) * 255 // 31, (v >> 5 & 63) * 255 // 63, (v & 31) * 255 // 31)
 
 
-def convert(path, dither):
+NEUTRAL = (0, 1, 15)   # black, grey, white
+
+
+def convert(path, dither, grey=False):
     from PIL import Image
     src = Image.open(path).convert('RGBA')
     s = max(W / src.width, H / src.height)
@@ -37,7 +41,9 @@ def convert(path, dither):
     for y in range(H):
         for x in range(W):
             r, g, b = err[y][x]
-            best = min(range(16), key=lambda i: (r - pal[i][0]) ** 2 * 0.3 + (g - pal[i][1]) ** 2 * 0.59 + (b - pal[i][2]) ** 2 * 0.11)
+            o = px[x, y]
+            cands = NEUTRAL if grey and max(o) - min(o) < 48 else range(16)   # a grey pixel: only the neutral colours
+            best = min(cands, key=lambda i: (r - pal[i][0]) ** 2 * 0.3 + (g - pal[i][1]) ** 2 * 0.59 + (b - pal[i][2]) ** 2 * 0.11)
             idx[y][x] = best
             if not dither:
                 continue
@@ -77,17 +83,20 @@ def main():
         if path == '-':
             lines.append('#define UNLOCK_PICTURE_FILE%d 0   /* none: the file keeps its own */' % n)
             continue
-        one = path.endswith('@dither')
-        if one:
-            path = path[:-len('@dither')]
-        idx = convert(path, dither or one)
+        one = grey = False
+        while path.endswith('@dither') or path.endswith('@grey'):
+            if path.endswith('@dither'):
+                one, path = True, path[:-len('@dither')]
+            else:
+                grey, path = True, path[:-len('@grey')]
+        idx = convert(path, dither or one, grey)
         data = bytearray()
         for by in range(0, H, 8):
             for bx in range(0, W, 8):
                 for y in range(8):
                     for x in range(0, 8, 2):
                         data.append(idx[by + y][bx + x] << 4 | idx[by + y][bx + x + 1])
-        lines.append('#define UNLOCK_PICTURE_FILE%d 1   /* from %s%s */' % (n, os.path.basename(path), ', dithered' if dither or one else ''))
+        lines.append('#define UNLOCK_PICTURE_FILE%d 1   /* from %s%s */' % (n, os.path.basename(path), (', dithered' if dither or one else '') + (', grey kept grey' if grey else '')))
         lines.append('static const unsigned char UNLOCK_PICTURE_FILE%d_PIXELS[0x8000] = {' % n)
         for i in range(0, len(data), 32):
             lines.append('    ' + ','.join('0x%02X' % b for b in data[i:i + 32]) + ',')

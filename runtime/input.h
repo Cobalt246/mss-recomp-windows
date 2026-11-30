@@ -22,12 +22,12 @@
     X(WM_LEFT,         "D-pad left", "Wiimote Buttons") \
     X(WM_RIGHT,        "D-pad right", "Wiimote Buttons") \
     X(WM_ROTATE,       "Sideways D-Pad Toggle", "Wiimote Buttons") \
-    X(NC_C,            "Nunchuk C", "Nunchuck") \
-    X(NC_Z,            "Nunchuk Z", "Nunchuck") \
-    X(NC_UP,           "Nunchuk stick up", "Nunchuck") \
-    X(NC_DOWN,         "Nunchuk stick down", "Nunchuck") \
-    X(NC_LEFT,         "Nunchuk stick left", "Nunchuck") \
-    X(NC_RIGHT,        "Nunchuk stick right", "Nunchuck") \
+    X(NC_C,            "Nunchuk C", "Nunchuk") \
+    X(NC_Z,            "Nunchuk Z", "Nunchuk") \
+    X(NC_UP,           "Nunchuk stick up", "Nunchuk") \
+    X(NC_DOWN,         "Nunchuk stick down", "Nunchuk") \
+    X(NC_LEFT,         "Nunchuk stick left", "Nunchuk") \
+    X(NC_RIGHT,        "Nunchuk stick right", "Nunchuk") \
     X(WM_POINT_UP,     "Pointer up", "Pointer") \
     X(WM_POINT_DOWN,   "Pointer down", "Pointer") \
     X(WM_POINT_LEFT,   "Pointer left", "Pointer") \

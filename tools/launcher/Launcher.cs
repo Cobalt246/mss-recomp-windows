@@ -529,7 +529,7 @@ class Launcher : Form {
         nunchukBox.Checked = pc.Nunchuk;
         nunchukBox.Visible = pc.Mode == "wiimote";
         modeHelp.Text =
-            pc.Mode == "wiimote" ? "Bind the Wii Remote and Nunchucks buttons to your own gamepad, just as you would in an emulator. " +
+            pc.Mode == "wiimote" ? "Bind the Wii Remote and Nunchuk buttons to your own gamepad, just as you would in an emulator. " +
                                    "In netplay, everybody plays with their settings for Player 1." :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
                                 "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :

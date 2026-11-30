@@ -147,12 +147,6 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
             {ACT_WM_MINUS, 0x1000}, {ACT_WM_HOME, 0x8000}, {ACT_WM_UP, 0x0008}, {ACT_WM_DOWN, 0x0004},
             {ACT_WM_LEFT, 0x0001}, {ACT_WM_RIGHT, 0x0002}};
         for (unsigned i = 0; i < sizeof B / sizeof *B; i++) if (input_pressed_p(pl, B[i].a)) btn |= B[i].bit;
-        /* "Flip D-pad on main menu": the d-pad is bound as the remote is held sideways, but menus outside a
-         * match read it upright: turn it back (the remote's Right is up, Left down, Up left, Down right) */
-        if (input_player_flipmenu(pl) && controls_in_menu(ch)) {
-            u16 d = btn & 0x000F;
-            btn = (u16)((btn & ~0x000F) | (d & 0x0002 ? 0x0008 : 0) | (d & 0x0001 ? 0x0004 : 0) | (d & 0x0008 ? 0x0001 : 0) | (d & 0x0004 ? 0x0002 : 0));
-        }
         nc = H(NC_C); nz = H(NC_Z);
         nx = V(NC_RIGHT) - V(NC_LEFT);
         ny = V(NC_DOWN) - V(NC_UP);
@@ -218,7 +212,6 @@ void wpad_tick(CPU *c) {
     mod_frame();
     watch_tick(ticks);
     scripted_input();
-    controls_begin_tick();
     gecko_tick();   /* Gecko codes (gecko.c), as the Wii's code handler runs them at each retrace */
     if (ENV("RT_STYLE"))   /* debug: force every player's control style (0 upright, 1 sideways) in the Controls table */
         for (int p = 0; p < 4; p++) mw8(0x8063B7F0u + 3 * p, (u8)atoi(ENV("RT_STYLE")));

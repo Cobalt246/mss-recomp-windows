@@ -48,7 +48,7 @@ pick the player at the top):
 
 | Mode | What it is |
 |---|---|
-| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. The defaults are laid out for the remote held sideways (d-pad / left stick = its d-pad as you see it, A = 2, X = 1; motions unbound, Nunchuk unplugged); "Flip D-pad in menus" turns that d-pad back upright in menus outside a match, which read it upright (the pause menu reads it sideways itself); the game shows its own Wii button icons |
+| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. Nothing is bound to start with (the launcher warns if you press Play without any binds); the game shows its own Wii button icons |
 | **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
 
 Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,
@@ -59,13 +59,10 @@ with their own Player 1 settings.
 Any key, mouse button or controller input can be bound to a Wii Remote or Nunchuk input: Xbox (XInput)
 and PlayStation / Switch pads by name, any other (DirectInput) controller by its raw buttons, sticks,
 triggers and hats. Set them up in the launcher's **Controls** tab: double-click an action and press the
-key, mouse button or controller input; right-click to remove one or reset it. They're saved in
-`%APPDATA%\mss-recomp\controls.ini`, which can also be edited by hand (delete it to get the defaults back).
+key, mouse button or controller input; right-click to remove one. They're saved in
+`%APPDATA%\mss-recomp\controls.ini`, which can also be edited by hand.
 
-The defaults (the remote held sideways): controller A = 2, X = 1, Y = A, RT = B, d-pad / left stick = the
-remote's d-pad as you see it, right stick = pointer, Start / Back / Guide = + / − / HOME, LB / LT = Nunchuk
-C / Z; keyboard: Space = 2, X = 1, E = A, Left Shift = B, arrows = d-pad, WASD = Nunchuk stick. The game
-shows its own Wii button icons. The pointer follows the mouse exactly (the Wii's pointer smoothing is
+Nothing is bound until you bind it. The game shows its own Wii button icons. The pointer follows the mouse exactly (the Wii's pointer smoothing is
 off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
 
 ## Netplay (experimental)

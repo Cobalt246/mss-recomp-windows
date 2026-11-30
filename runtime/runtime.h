@@ -72,8 +72,6 @@ int unlock_save_bytes(u8 *d, size_t len);
 void unlock_save_file(const char *path);
 void unlock_memory(void);
 void unlock_nand_root(char *root, size_t n);              /* gecko.c: run the enabled Gecko codes */
-void controls_begin_tick(void);     /* once per retrace, before the players' remotes */
-int controls_in_menu(int ch);       /* that player is outside a match */
 /* texpack.c: texture packs (Dolphin-style names) and texture dumps */
 int texpack_active(void);
 int texpack_dumping(void);

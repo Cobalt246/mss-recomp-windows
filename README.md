@@ -79,8 +79,9 @@ The launcher's **Game** tab: fullscreen, 4:3, internal resolution, texture packs
 (otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
 folders. **Save file picture...** replaces the drawing shown next to one of your save files on the file
 select screen with any image, in the game's 16 drawing colours; the old one is kept in `picture-backups`.
-(The "Unlock everything" save has its own built-in picture: `python tools/unlock_picture.py image.png`
-makes `runtime/unlock_picture.h` from an image, then rebuild.) Without the launcher, `mss.exe` reads the same options as environment variables:
+("Unlock everything" plays on its own save with all three files at 100%: an empty file starts as a copy of
+the first one. Their pictures are built in: `python tools/unlock_picture.py file1.png file2.png file3.png`
+makes `runtime/unlock_picture.h`, then rebuild.) Without the launcher, `mss.exe` reads the same options as environment variables:
 
 | Option | Effect |
 |---|---|

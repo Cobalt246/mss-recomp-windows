@@ -687,7 +687,7 @@ class Launcher : Form {
         texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
         texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
         rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
-        unlockAll = new CheckBox { Text = "Unlock everything (all characters, star players, stadiums, night games): uses its own save, yours stays as it is",
+        unlockAll = new CheckBox { Text = "Unlock everything (all characters, star players, stadiums, night games; all three files): uses its own save, yours stays as it is",
                                    AutoSize = true, Checked = Opt("unlockall", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         showLog = new CheckBox { Text = "Show the log window (for troubleshooting)", AutoSize = true, Checked = Opt("showlog", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         var folders = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 16, 0, 0) };

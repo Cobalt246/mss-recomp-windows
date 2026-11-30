@@ -1,11 +1,13 @@
-"""The "Unlock everything" save's built-in file picture (the drawing on the file select screen).
+"""The "Unlock everything" save's built-in file pictures (the drawings on the file select screen).
 
-    python tools/unlock_picture.py image.png [--dither]   writes runtime/unlock_picture.h (+ a preview PNG next to it)
-    python tools/unlock_picture.py --none                 no built-in picture (the save keeps its own)
+    python tools/unlock_picture.py file1.png file2.png file3.png [--dither]
+        writes runtime/unlock_picture.h (+ a preview PNG next to each image); "-" for a file keeps
+        that file's own picture
+    python tools/unlock_picture.py --none    no built-in pictures (the files keep their own)
 
-The image is scaled to fill 256 x 256 (centred, the overflow cropped) and matched to the game's 16 drawing
-colours, the same way as the launcher's "Save file picture..." (needs Pillow: pip install pillow). Rebuild
-afterwards (make, or build-windows.bat)."""
+Each image is scaled to fill 256 x 256 (centred, the overflow cropped) and matched to the game's 16
+drawing colours, the same way as the launcher's "Save file picture..." (needs Pillow: pip install
+pillow). Rebuild afterwards (make, or build-windows.bat)."""
 import os
 import sys
 
@@ -47,41 +49,49 @@ def convert(path, dither):
     return idx
 
 
-def main():
-    args = sys.argv[1:]
-    if args == ['--none']:
-        open(OUT, 'w', newline='\n').write('/* the "Unlock everything" save\'s file picture: none (tools/unlock_picture.py) */\n'
-                                           '#define UNLOCK_PICTURE 0\n')
-        print('no built-in picture')
-        return
-    if not args or args[0].startswith('-'):
-        print(__doc__)
-        sys.exit(1)
-    idx = convert(args[0], '--dither' in args)
-    data = bytearray()
-    for by in range(0, H, 8):
-        for bx in range(0, W, 8):
-            for y in range(8):
-                for x in range(0, 8, 2):
-                    data.append(idx[by + y][bx + x] << 4 | idx[by + y][bx + x + 1])
-    lines = ['/* the "Unlock everything" save\'s file picture, made by tools/unlock_picture.py from %s: a 256 x 256'
-             % os.path.basename(args[0]),
-             ' * C4 image (8 x 8 tiles) in the drawing palette, as in the picture files (see unlock.c) */',
-             '#define UNLOCK_PICTURE 1',
-             'static const unsigned char UNLOCK_PICTURE_PIXELS[0x8000] = {']
-    for i in range(0, len(data), 32):
-        lines.append('    ' + ','.join('0x%02X' % b for b in data[i:i + 32]) + ',')
-    lines.append('};')
-    open(OUT, 'w', newline='\n').write('\n'.join(lines) + '\n')
+def preview(idx, path):
     from PIL import Image
-    prev = Image.new('RGB', (W, H))
     pal = [rgb(v) for v in PAL]
+    prev = Image.new('RGB', (W, H))
     for y in range(H):
         for x in range(W):
             prev.putpixel((x, y), pal[idx[y][x]])
-    pp = os.path.splitext(args[0])[0] + '.unlock-preview.png'
+    pp = os.path.splitext(path)[0] + '.unlock-preview.png'
     prev.save(pp)
-    print('wrote', os.path.normpath(OUT), 'and', pp)
+    return pp
+
+
+def main():
+    args = sys.argv[1:]
+    dither = '--dither' in args
+    images = [a for a in args if a != '--dither']
+    if args == ['--none']:
+        images = []
+    elif not 1 <= len(images) <= 3 or any(a.startswith('--') for a in images):
+        print(__doc__)
+        sys.exit(1)
+    images += ['-'] * (3 - len(images))
+    lines = ['/* the "Unlock everything" save\'s file pictures, made by tools/unlock_picture.py: 256 x 256 C4 images',
+             ' * (8 x 8 tiles) in the drawing palette, as in the picture files (see unlock.c) */']
+    for n, path in enumerate(images, 1):
+        if path == '-':
+            lines.append('#define UNLOCK_PICTURE_FILE%d 0   /* none: the file keeps its own */' % n)
+            continue
+        idx = convert(path, dither)
+        data = bytearray()
+        for by in range(0, H, 8):
+            for bx in range(0, W, 8):
+                for y in range(8):
+                    for x in range(0, 8, 2):
+                        data.append(idx[by + y][bx + x] << 4 | idx[by + y][bx + x + 1])
+        lines.append('#define UNLOCK_PICTURE_FILE%d 1   /* from %s */' % (n, os.path.basename(path)))
+        lines.append('static const unsigned char UNLOCK_PICTURE_FILE%d_PIXELS[0x8000] = {' % n)
+        for i in range(0, len(data), 32):
+            lines.append('    ' + ','.join('0x%02X' % b for b in data[i:i + 32]) + ',')
+        lines.append('};')
+        print('File %d: %s (preview: %s)' % (n, path, preview(idx, path)))
+    open(OUT, 'w', newline='\n').write('\n'.join(lines) + '\n')
+    print('wrote', os.path.normpath(OUT))
 
 
 main()

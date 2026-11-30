@@ -427,7 +427,7 @@ static void host_session(int port) {
                 if (unlock_save_bytes(files[i].data, files[i].size)) fprintf(stderr, "netplay: everything unlocked for this session\n");
     if (ENV("RT_UNLOCK_ALL") && !strcmp(ENV("RT_UNLOCK_ALL"), "1"))   /* ... with the built-in picture */
         for (int i = 0; i < nfiles; i++)
-            if (unlock_is_picture(files[i].path)) unlock_picture_bytes(files[i].data, files[i].size);
+            if (unlock_is_picture(files[i].path)) unlock_picture_bytes(unlock_is_picture(files[i].path), files[i].data, files[i].size);
     u64 game = file_hash(dol);
     static u8 buf[2048], got[MAXP][64][256];
     int joined = 1, pongs[MAXP] = {0}, ready[MAXP] = {0};

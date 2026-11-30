@@ -71,9 +71,9 @@ int unlock_is_save(const char *nand_path);
 int unlock_save_bytes(u8 *d, size_t len);
 void unlock_save_file(const char *path);
 void unlock_memory(void);
-int unlock_is_picture(const char *nand_path);              /* oekaki_0-2: the files' pictures */
-int unlock_picture_bytes(u8 *d, size_t len);              /* the built-in picture (unlock_picture.h) */
-void unlock_picture_file(const char *path);
+int unlock_is_picture(const char *nand_path);              /* oekaki_0-2, the files' pictures: File 1-3, 0 if not */
+int unlock_picture_bytes(int file, u8 *d, size_t len);    /* File 1-3's built-in picture (unlock_picture.h) */
+void unlock_picture_file(int file, const char *path);
 void unlock_nand_root(char *root, size_t n);              /* gecko.c: run the enabled Gecko codes */
 /* texpack.c: texture packs (Dolphin-style names) and texture dumps */
 int texpack_active(void);

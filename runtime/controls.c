@@ -201,8 +201,12 @@ static int pressed_now(int pl, Action a) {   /* held this tick, not last tick */
     return p;
 }
 
-/* is the player on channel ch outside a match (menus, the main menu ...)? */
-int controls_in_menu(int ch) { return part_of(ch & 3) == P_MENU; }
+/* is the player on channel ch in a menu outside a match (the main menu, a mode's setup ...)? The pause
+ * menu doesn't count: the match's player-input object (*(r13 - 5536), what the pitching and batting code
+ * hand to the control-type query) only exists during a match, paused or not; the game reads a sideways
+ * remote's d-pad in its pause menu itself. */
+#define MATCH_INPUT 0x80794C20u
+int controls_in_menu(int ch) { return part_of(ch & 3) == P_MENU && mr32(MATCH_INPUT) == 0; }
 
 /* once per retrace, before the players' remotes are built */
 void controls_begin_tick(void) {
@@ -315,6 +319,11 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
         if (pressed_now(pl, ACT_RUN_DASH)) shake = 1;
         break;
     }
+    /* the co-op cheer at an RBI Chance: a shake (the Wii Remote / Nunchuk schemes) and a tap of 1 (sideways); the
+     * teammate isn't batting, so this works in any part */
+    static u8 cheer_tap[4];
+    if (pressed_now(pl, ACT_BAT_CHEER)) { shake = 1; cheer_tap[pl] = 3; }   /* a tap of 1 per press (a rhythm game), not held */
+    if (cheer_tap[pl]) { b |= WII_1; cheer_tap[pl]--; }
     if (controls_own() && cutscene(ch)) {   /* any button skips (the game wants A) */
         static const Action ANY[] = {ACT_FIELD_JUMP, ACT_FIELD_THROW, ACT_FIELD_DASH, ACT_FIELD_ATTACK, ACT_BAT_SWING, ACT_BAT_BUNT,
                                      ACT_PITCH_THROW, ACT_RUN_ADVANCE, ACT_RUN_RETURN, ACT_RUN_DASH, ACT_MENU_CONFIRM, ACT_MENU_BACK};

@@ -42,6 +42,7 @@ static const char *DEFAULTS[ACT_COUNT] = {
     [ACT_BAT_STEAL_2ND] = "pad:up, pad:ly-, key:Up",
     [ACT_BAT_STEAL_3RD] = "pad:left, pad:lx-, key:Left",
     [ACT_BAT_STEAL_HOME] = "pad:down, pad:ly+, key:Down",
+    [ACT_BAT_CHEER] = "pad:rb, key:C",
     [ACT_PITCH_THROW] = "pad:a, key:Space",
     [ACT_PITCH_STAR] = "pad:y, key:S",
     [ACT_PITCH_CURVE_LEFT] = "pad:left, pad:lx-, key:Left",

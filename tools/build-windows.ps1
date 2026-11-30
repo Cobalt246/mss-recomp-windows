@@ -20,6 +20,47 @@ function Fail($msg) {
     exit 1
 }
 
+# ---- winget (Windows' package manager, part of "App Installer"), used to install MSYS2
+function Find-Winget {
+    $c = Get-Command winget -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $p = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'   # not on PATH yet in this window
+    if (Test-Path $p) { return $p }
+    return $null
+}
+function Install-Winget {
+    # Windows 10 / 11 usually have App Installer but it isn't always registered for this user yet
+    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop } catch { }
+    $w = Find-Winget
+    if ($w) { return $w }
+    Write-Host "`nwinget (Windows' package manager) isn't installed. It's needed to install MSYS2, the compiler." -ForegroundColor Yellow
+    if ($env:MSS_NO_PAUSE) { Fail 'Install "App Installer" from the Microsoft Store (or MSYS2 from https://www.msys2.org) and run this again.' }
+    Write-Host '  Y  install it now (App Installer, downloaded from Microsoft: https://aka.ms/getwinget)'
+    Write-Host '  S  open its page in the Microsoft Store instead'
+    Write-Host '  N  stop (you can install MSYS2 yourself from https://www.msys2.org and run this again)'
+    $a = (Read-Host 'Install winget? [Y/S/N]').Trim().ToUpper()
+    if ($a -eq 'Y') {
+        Step 'Installing winget (App Installer)'
+        $tmp = Join-Path $env:TEMP 'AppInstaller.msixbundle'
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -Uri 'https://aka.ms/getwinget' -OutFile $tmp -UseBasicParsing
+            Add-AppxPackage -Path $tmp -ErrorAction Stop
+        } catch {
+            Write-Host "That didn't work ($($_.Exception.Message)). Opening the Microsoft Store page instead." -ForegroundColor Yellow
+            $a = 'S'
+        } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+    }
+    if ($a -eq 'S') {
+        Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1'
+        Read-Host 'Install (or update) "App Installer" in the Store, then press Enter here' | Out-Null
+    }
+    if ($a -ne 'Y' -and $a -ne 'S') { Fail 'winget is needed to install MSYS2. Install MSYS2 from https://www.msys2.org and run this again.' }
+    $w = Find-Winget
+    if (-not $w) { Fail 'winget still isn''t available. Close this window and run the builder again (or install MSYS2 from https://www.msys2.org).' }
+    return $w
+}
+
 # ---- 1. MSYS2
 $msys = $null
 foreach ($p in @($env:MSYS2_ROOT, 'C:\msys64', "$env:LOCALAPPDATA\msys64")) {
@@ -27,10 +68,9 @@ foreach ($p in @($env:MSYS2_ROOT, 'C:\msys64', "$env:LOCALAPPDATA\msys64")) {
 }
 if (-not $msys) {
     Step 'Installing MSYS2 (the compiler toolchain; about 500 MB, one time only)'
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        Fail 'winget is not available. Install MSYS2 from https://www.msys2.org and run this again.'
-    }
-    winget install --id MSYS2.MSYS2 -e --accept-package-agreements --accept-source-agreements
+    $winget = Find-Winget
+    if (-not $winget) { $winget = Install-Winget }
+    & $winget install --id MSYS2.MSYS2 -e --accept-package-agreements --accept-source-agreements
     if (Test-Path 'C:\msys64\usr\bin\bash.exe') { $msys = 'C:\msys64' }
     else { Fail 'MSYS2 did not install to C:\msys64. Install it from https://www.msys2.org and run this again.' }
 }

@@ -124,6 +124,13 @@ static void mem_init(void) {
 
 /* ---------------------------------------------------------------- boot */
 
+/* the DOL's text (code) sections, for Gecko codes that write instructions (gecko.c) */
+static u32 text_lo[7], text_hi[7];
+int rt_is_text(u32 a) {
+    for (int i = 0; i < 7; i++) if (text_hi[i] && a >= text_lo[i] && a < text_hi[i]) return 1;
+    return 0;
+}
+
 static void load_dol(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -143,6 +150,7 @@ static void load_dol(const char *path) {
         u32 off = BE32(hdr + 4 * i), addr = BE32(hdr + 0x48 + 4 * i), size = BE32(hdr + 0x90 + 4 * i);
         if (!size)
             continue;
+        if (i < 7) { text_lo[i] = addr; text_hi[i] = addr + size; }
         fseek(f, off, SEEK_SET);
         if (fread(MEM + addr, 1, size, f) != size) {
             fprintf(stderr, "%s: short section %d\n", path, i);
@@ -602,6 +610,14 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--capture-pad")) { int input_capture_main(void); return input_capture_main(); }
     if (argc > 1 && !strcmp(argv[1], "--list-actions")) { int input_list_main(void); return input_list_main(); }
     if (argc > 1 && !strcmp(argv[1], "--list-pads")) { int input_list_pads_main(void); return input_list_pads_main(); }
+    if (argc > 1 && !strcmp(argv[1], "--check-codes")) {   /* what each Gecko code in gecko.ini needs (gecko.c) */
+        static char dol[1100];
+        snprintf(dol, sizeof dol, "%s/disc/sys/main.dol", plat_exe_dir());
+        mem_init();
+        load_dol(dol);
+        int gecko_check_main(void);
+        return gecko_check_main();
+    }
     /* no arguments: the disc tools/setup.py extracted next to the executable (build/disc) */
     static char def_dol[1100], def_root[1024];
     char *def_argv[4] = {argv[0], def_dol, def_root, NULL};

@@ -12,3 +12,4 @@ build-*/
 *.wia
 tools/dtk
 tools/dtk.exe
+__pycache__/

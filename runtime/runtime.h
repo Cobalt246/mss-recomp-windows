@@ -64,6 +64,7 @@ int net_local_channel(void);         /* the local player's remote (0 offline) */
 void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every channel's frame for this retrace */
 /* mod.c: mods' input callbacks on player 1's remote (wpad.c) */
 void mod_input_pad(u16 *buttons, float acc[3], WiiFrame *f, float *nx, float *ny, int *nc, int *nz, int *nunchuk);
+int rt_is_text(u32 a);              /* runtime.c: inside the game's code (DOL text sections) */
 /* controls.c */
 void controls_init(void);
 void gecko_tick(void);

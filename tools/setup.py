@@ -145,13 +145,26 @@ def main():
                 if len(l.split()) == 2:
                     out.write(l if l.endswith("\n") else l + "\n")
 
-    # 6: recompile (unless build/gen is newer than everything it comes from)
-    out = os.path.join(gen, "names.h")
-    inputs = [dol, symbols, os.path.join(HERE, "ppcrecomp.py"), os.path.join(HERE, "rmbe01_names.txt"),
+    # 6: Gecko codes that change instructions: the instructions they write get compiled in too
+    #    (gecko_patches.py; the file only changes when those instructions do)
+    if os.environ.get("MSS_GECKO"):
+        gecko_ini = os.environ["MSS_GECKO"]
+    elif os.name == "nt" or os.environ.get("APPDATA"):
+        gecko_ini = os.path.join(os.environ.get("APPDATA", ""), "mss-recomp", "gecko.ini")
+    else:
+        gecko_ini = os.path.join(os.path.expanduser("~"), ".local", "share", "mss-recomp", "gecko.ini")
+    patches = os.path.join(a.build, "gecko_patches.txt")
+    run([sys.executable, os.path.join(HERE, "gecko_patches.py"), dol, gecko_ini, patches])
+
+    # 7: recompile (unless build/gen is newer than everything it comes from); only changed files are
+    #    rewritten, so make recompiles just those
+    out = os.path.join(gen, ".done")
+    inputs = [dol, symbols, patches, os.path.join(HERE, "ppcrecomp.py"), os.path.join(HERE, "rmbe01_names.txt"),
               os.path.join(HERE, "ref_names.txt")]
     if a.force_gen or not os.path.isfile(out) or os.path.getmtime(out) < max(map(os.path.getmtime, inputs)):
         log("recompiling main.dol to C (a few minutes)")
-        run([sys.executable, os.path.join(HERE, "ppcrecomp.py"), dol, symbols, gen, "--names", names])
+        run([sys.executable, os.path.join(HERE, "ppcrecomp.py"), dol, symbols, gen, "--names", names, "--patches", patches])
+        open(out, "w").close()
     else:
         log("build/gen is up to date")
 

@@ -124,9 +124,17 @@ folder>` plays any other extracted copy.
 
 The launcher's **Cheats** tab takes Gecko codes, the same as for Dolphin or a Wii: **Add code**, paste
 it, tick it. They're kept in `%APPDATA%\mss-recomp\gecko.ini` in Dolphin's format, so a `[Gecko]`
-section copied from Dolphin's game settings works too. Codes that change the game's memory work (RAM
-writes, button activators, on/off switches); codes that patch the game's instructions (`C2` / `C0`
-lines, writes into code) can't work, because the recompiled game doesn't run from those instructions.
+section copied from Dolphin's game settings works too. Every Gecko code type that works on data runs:
+writes, conditionals and button activators, on/off switches, base address and pointer codes, repeats,
+gotos and subroutines, Gecko registers and memory copies.
+
+Codes that change the game's **instructions** (writes into its code, like `042C9210 2C1800FF`) need one
+rebuild after you add them: the game is recompiled ahead of time, so the build compiles each instruction
+such a code writes in both versions, and the game then runs whichever is in memory, as a Wii would. The
+launcher tells you when a code needs it and offers to rebuild; after that the code switches on and off
+like any other. The build reads every code in `gecko.ini` (`tools/gecko_patches.py`) and only recompiles
+the parts that change. Codes with their own PowerPC code (`C0` / `C2` / `C4` / `F2` lines) can't work:
+there's no PowerPC to run it.
 
 ## Texture packs
 

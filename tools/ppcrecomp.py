@@ -8,6 +8,10 @@ gotos, `bl` a direct call, branches leaving a function tail calls. Addresses ent
 symbol start (mid-function bl/b targets) get their own entry covering the rest of the enclosing
 function. bctr inside a function dispatches over its jump tables (dtk's jumptable_ symbols).
 Writes out/gen_NNN.c, out/functab.c (sorted address -> function table) and out/names.txt.
+
+--patches FILE ("ADDR WORD" lines, from tools/gecko_patches.py): instructions that Gecko codes may write.
+Each is compiled in every version, chosen at run time by the word in memory at that address (so a code
+that writes it changes what runs, as on a Wii); functab.c lists them (g_patch) for the runtime.
 """
 import argparse, os, re, struct
 from collections import defaultdict
@@ -87,8 +91,9 @@ def branch_targets(w, pc):
 
 
 class Gen:
-    def __init__(self, img, funcs, tables, names):
+    def __init__(self, img, funcs, tables, names, patches=None):
         self.img, self.funcs, self.names = img, funcs, names
+        self.patches = patches or {}   # addr -> other words a Gecko code may put there
         self.starts = {a for a, _ in funcs}
         self.ends = dict(funcs)
         self.entries = {}   # entry addr -> end addr (exclusive)
@@ -178,7 +183,11 @@ class Gen:
             t, kind = branch_targets(w, pc) if w is not None else (None, None)
             if t is not None and kind in ("b", "bc") and start <= t < end:
                 labels.add(t)
-        jt = sorted(x for x in self.jt_targets.get(f[0], ()) if start <= x < end) if f else []
+            for pw in self.patches.get(pc, ()):   # a patched-in branch needs its target labelled too
+                t, kind = branch_targets(pw, pc)
+                if t is not None and kind in ("b", "bc") and start <= t < end:
+                    labels.add(t)
+        jt =sorted(x for x in self.jt_targets.get(f[0], ()) if start <= x < end) if f else []
         labels |= set(jt)
         self.cur = (start, end, jt)
         for pc in range(start, end, 4):
@@ -187,10 +196,15 @@ class Gen:
                 body.append(f"L_{pc:08X}:")
             if w is None:
                 body.append(f"    ppc_illegal(c, 0x{pc:08X}, 0);"); continue
+            if pc in self.patches:   # a Gecko code may change this instruction: run whichever is in memory
+                alts = "".join(f"if (mr32(0x{pc:08X}) == 0x{pw:08X}) {{ {self.insn(pw, pc)} }} else "
+                               for pw in self.patches[pc])
+                body.append(f"    /* {pc:08X} {w:08X} (patchable) */ " + alts + f"{{ {self.insn(w, pc)} }}")
+                continue
             body.append(f"    /* {pc:08X} {w:08X} */ " + self.insn(w, pc))
         last = self.img.word(end - 4)
         tail = ""
-        if not self.ends_flow(last):
+        if not self.ends_flow(last) or any(not self.ends_flow(pw) for pw in self.patches.get(end - 4, ())):
             tail = f"    {self.call(end)} return;\n" if end in self.entries else "    return;\n"
         nm = self.names.get(start, "")
         return (f"WEAK void {self.fn(start)}(CPU *c) {{ /* {nm} */\n    FN_ENTER(0x{start:08X}, c->lr); u32 ea; (void)ea; double t0, t1; (void)t0; (void)t1;\n"
@@ -614,6 +628,7 @@ def main():
     ap.add_argument("dol"); ap.add_argument("symbols"); ap.add_argument("out")
     ap.add_argument("--per-file", type=int, default=150)
     ap.add_argument("--names", help="extra 'ADDR name' lines (e.g. reference-decomp identifications)")
+    ap.add_argument("--patches", help="'ADDR WORD' lines: instructions Gecko codes may write (tools/gecko_patches.py)")
     a = ap.parse_args()
     secs, entry = load_dol(a.dol)
     img = Image(secs)
@@ -625,46 +640,64 @@ def main():
             ad = int(ad, 16)
             if re.fullmatch(r"(fn|dtor)_[0-9A-F]{8}", names.get(ad, "fn_00000000")) and nm not in taken:
                 names[ad] = nm; taken.add(nm)
-    g = Gen(img, funcs, tables, names)
+    patches = {}   # addr -> other words a Gecko code may put there
+    if a.patches and os.path.isfile(a.patches):
+        for l in open(a.patches):
+            f = l.split("#")[0].split()
+            if len(f) >= 2:
+                ad, pw = int(f[0], 16), int(f[1], 16)
+                if img.is_text(ad) and ad % 4 == 0 and pw != img.word(ad) and pw not in patches.get(ad, []):
+                    patches.setdefault(ad, []).append(pw)
+    g = Gen(img, funcs, tables, names, patches)
     g.add_data_switch_targets()
     g.entry_for(entry)
     g.close_entries()
     os.makedirs(a.out, exist_ok=True)
     order = sorted(g.entries)
     nfile, illegal = 0, 0
+    def write_if_changed(path, text):   # unchanged files keep their date: make recompiles only what changed
+        if os.path.isfile(path) and open(path).read() == text:
+            return
+        with open(path, "w") as f:
+            f.write(text)
     for i in range(0, len(order), a.per_file):
         chunk = order[i:i + a.per_file]
-        with open(os.path.join(a.out, f"gen_{nfile:03d}.c"), "w") as f:
-            f.write('#include "cpu.h"\n')
-            for e in chunk:
-                f.write(f"void {g.fn(e)}(CPU *c);\n")
-            # prototypes of everything this file calls
-            body = "".join(g.emit_function(e) for e in chunk)
-            called = sorted(set(re.findall(r"\bf_[0-9A-F]{8}\b", body)) - {g.fn(e) for e in chunk})
-            f.write("".join(f"void {n}(CPU *c);\n" for n in called))
-            f.write(body)
-            illegal += body.count("ppc_illegal(")
+        out = ['#include "cpu.h"\n']
+        for e in chunk:
+            out.append(f"void {g.fn(e)}(CPU *c);\n")
+        # prototypes of everything this file calls
+        body = "".join(g.emit_function(e) for e in chunk)
+        called = sorted(set(re.findall(r"\bf_[0-9A-F]{8}\b", body)) - {g.fn(e) for e in chunk})
+        out.append("".join(f"void {n}(CPU *c);\n" for n in called))
+        out.append(body)
+        write_if_changed(os.path.join(a.out, f"gen_{nfile:03d}.c"), "".join(out))
+        illegal += body.count("ppc_illegal(")
         nfile += 1
-    with open(os.path.join(a.out, "functab.c"), "w") as f:
-        f.write('#include "cpu.h"\n')
-        f.write("".join(f"void {g.fn(e)}(CPU *c);\n" for e in order))
-        f.write(f"const u32 g_fn_count = {len(order)};\nconst u32 g_entry = 0x{entry:08X};\n")
-        f.write("const u32 g_fn_addr[] = {" + ",".join(f"0x{e:08X}" for e in order) + "};\n")
-        f.write("const GuestFn g_fn_ptr[] = {" + ",".join(g.fn(e) for e in order) + "};\n")
+    pl = sorted((ad, pw) for ad, ws in patches.items() for pw in ws)
+    write_if_changed(os.path.join(a.out, "functab.c"),
+                     '#include "cpu.h"\n' + "".join(f"void {g.fn(e)}(CPU *c);\n" for e in order)
+                     + f"const u32 g_fn_count = {len(order)};\nconst u32 g_entry = 0x{entry:08X};\n"
+                     + "const u32 g_fn_addr[] = {" + ",".join(f"0x{e:08X}" for e in order) + "};\n"
+                     + "const GuestFn g_fn_ptr[] = {" + ",".join(g.fn(e) for e in order) + "};\n"
+                     + "/* instructions compiled in more than one version for Gecko codes: (address, word) */\n"
+                     + f"const u32 g_npatch = {len(pl)};\n"
+                     + "const u32 g_patch[][2] = {" + (",".join(f"{{0x{ad:08X},0x{pw:08X}}}" for ad, pw in pl) or "{0,0}") + "};\n")
+    if pl:
+        print(f"{len(pl)} instruction versions for Gecko codes")
     with open(os.path.join(a.out, "names.txt"), "w") as f:
         for e in order:
             f.write(f"{e:08X} {names.get(e, '')}\n")
     # FN_<name> -> f_ADDR, for host replacements (HLE) of named functions
-    with open(os.path.join(a.out, "names.h"), "w") as f:
-        f.write("#pragma once\n")
-        seen = set()
-        for e in order:
-            n = names.get(e, "")
-            if re.fullmatch(r"[A-Za-z_]\w*", n) and n not in seen:
-                seen.add(n)
-                f.write(f"#define FN_{n} f_{e:08X}\n#define ADDR_{n} 0x{e:08X}u\n")
-        for n, ad in sorted(DATA.items()):
-            f.write(f"#define DATA_{n} 0x{ad:08X}u\n")
+    nh = ["#pragma once\n"]
+    seen = set()
+    for e in order:
+        n = names.get(e, "")
+        if re.fullmatch(r"[A-Za-z_]\w*", n) and n not in seen:
+            seen.add(n)
+            nh.append(f"#define FN_{n} f_{e:08X}\n#define ADDR_{n} 0x{e:08X}u\n")
+    for n, ad in sorted(DATA.items()):
+        nh.append(f"#define DATA_{n} 0x{ad:08X}u\n")
+    write_if_changed(os.path.join(a.out, "names.h"), "".join(nh))
     print(f"{len(order)} entries ({len(order) - len(funcs)} extra), {nfile} files, {illegal} undecoded instructions")
 
 

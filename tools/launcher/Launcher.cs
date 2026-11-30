@@ -849,6 +849,64 @@ class Launcher : Form {
         File.WriteAllText(GeckoFile, sb.ToString());
     }
 
+    // what each code in gecko.ini needs, from the game itself (mss.exe --check-codes): "data" (works),
+    // "patch" (changes instructions, compiled into this build: works), "rebuild" (changes instructions this
+    // build doesn't have yet), "asm" (runs its own PowerPC code: can't work)
+    Dictionary<string, string> CheckCodes() {
+        var r = new Dictionary<string, string>();
+        try {
+            var psi = new ProcessStartInfo(Game, "--check-codes") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var pr = Process.Start(psi)) {
+                foreach (string line in pr.StandardOutput.ReadToEnd().Split('\n')) {
+                    string[] f = line.TrimEnd('\r').Split('\t');
+                    if (f.Length == 2) r[f[0]] = f[1];
+                }
+                pr.WaitForExit();
+            }
+        } catch (Exception) { }
+        return r;
+    }
+
+    // the folder build-windows.bat is in (the build folder's parent), null if the build folder was moved
+    string Builder { get { string b = Path.Combine(Path.GetDirectoryName(dir.TrimEnd('\\')), "build-windows.bat"); return File.Exists(b) ? b : null; } }
+
+    const string WHY_REBUILD =
+        "changes the game's instructions, not only its data. This port runs the game recompiled ahead of time, " +
+        "so writing new instructions into memory doesn't change what runs by itself: the build compiles them in. " +
+        "It does that for every code in your list (only changed parts are recompiled, a few minutes), and after " +
+        "that the code switches on and off here like any other.";
+
+    // after adding / editing / ticking a code: say what it needs. false: don't go on (a rebuild was started)
+    bool ExplainCode(string name) {
+        SaveCheats();
+        string kind;
+        if (!CheckCodes().TryGetValue(name, out kind)) return true;
+        if (kind == "asm") {
+            MessageBox.Show(this, "\"" + name + "\" runs its own PowerPC code (C0 / C2 / C4 / F2 lines). This port runs the game " +
+                            "recompiled to native code, so there's no PowerPC to run it: this code can't work here.", Text,
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return true;
+        }
+        if (kind != "rebuild") return true;
+        return OfferRebuild("\"" + name + "\" " + WHY_REBUILD);
+    }
+
+    bool OfferRebuild(string why) {
+        string b = Builder;
+        if (b == null) {
+            MessageBox.Show(this, why + "\r\n\r\nRun build-windows.bat in the folder you built the game from, then start the launcher again.",
+                            Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return true;
+        }
+        if (MessageBox.Show(this, why + "\r\n\r\nRebuild now? The launcher closes while it builds; start it again when the build is done.",
+                            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return true;
+        try {
+            Process.Start(new ProcessStartInfo(b) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(b) });
+        } catch (Exception ex) { MessageBox.Show(this, "Couldn't start the build:\r\n" + ex.Message, Text); return true; }
+        Close();
+        return false;
+    }
+
     void RefreshCheats() {
         cheatList.Items.Clear();
         foreach (var c in cheats) cheatList.Items.Add(c, c.On);
@@ -858,16 +916,21 @@ class Launcher : Form {
         LoadCheats();
         var page = new TabPage("Cheats");
         var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
-            "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that only change the game's memory work; " +
-            "codes that patch the game's instructions (C2 / C0 lines) can't work on a recompiled game. Saved in gecko.ini " +
-            "(Dolphin's format: you can paste a [Gecko] section from Dolphin's game settings into it)." };
+            "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that change the game's instructions need one " +
+            "rebuild after you add them (you're asked); codes with their own PowerPC code (C0 / C2 lines) can't work. Saved in " +
+            "gecko.ini (Dolphin's format: you can paste a [Gecko] section from Dolphin's game settings into it)." };
         cheatList = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
         RefreshCheats();
+        cheatList.ItemCheck += (s, e) => {   // ticked: once the tick is in, say what the code needs
+            if (e.NewValue != CheckState.Checked || e.Index < 0 || e.Index >= cheats.Count) return;
+            string n = cheats[e.Index].Name;
+            BeginInvoke(new Action(() => ExplainCode(n)));
+        };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4) };
         var add = new Button { Text = "Add code...", AutoSize = true };
         add.Click += (s, e) => {
             var c = CheatDialog(null);
-            if (c != null) { SaveCheats(); cheats.Add(c); c.On = true; RefreshCheats(); SaveCheats(); }
+            if (c != null) { SaveCheats(); cheats.Add(c); c.On = true; RefreshCheats(); SaveCheats(); ExplainCode(c.Name); }
         };
         var edit = new Button { Text = "Edit...", AutoSize = true };
         edit.Click += (s, e) => {
@@ -875,7 +938,7 @@ class Launcher : Form {
             if (i < 0) return;
             SaveCheats();
             var c = CheatDialog(cheats[i]);
-            if (c != null) { c.On = cheats[i].On; cheats[i] = c; RefreshCheats(); SaveCheats(); }
+            if (c != null) { c.On = cheats[i].On; cheats[i] = c; RefreshCheats(); SaveCheats(); ExplainCode(c.Name); }
         };
         var remove = new Button { Text = "Remove", AutoSize = true };
         remove.Click += (s, e) => {
@@ -950,12 +1013,24 @@ class Launcher : Form {
         return false;
     }
 
+    // an enabled Gecko code that needs a rebuild: say so before playing. false: a rebuild was started
+    bool CheckEnabledCodes() {
+        SaveCheats();
+        var need = new List<string>();
+        var kinds = CheckCodes();
+        foreach (var c in cheats) { string k; if (c.On && kinds.TryGetValue(c.Name, out k) && k == "rebuild") need.Add("\"" + c.Name + "\""); }
+        if (need.Count == 0) return true;
+        return OfferRebuild(string.Join(", ", need.ToArray()) + (need.Count > 1 ? " change" : " changes") + WHY_REBUILD.Substring("changes".Length) +
+                            "\r\n\r\n(Choose No to play without " + (need.Count > 1 ? "them" : "it") + " working.)");
+    }
+
     void Play(Dictionary<string, string> net) {
         if (!File.Exists(Path.Combine(dir, "disc", "sys", "main.dol"))) {
             MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (net == null && !CheckBinds()) return;   /* (netplay checks in StartNet) */
+        if (net == null && !CheckEnabledCodes()) return;
         SaveControls();
         SaveOptions();
         SaveCheats();

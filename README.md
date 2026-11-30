@@ -1,206 +1,222 @@
-# Mario Super Sluggers — native Windows recompilation
+# Mario Super Sluggers for Windows
 
-A static recompilation of Mario Super Sluggers (Wii) that runs natively on **Windows**: the game's
-PowerPC code is translated to C and built together with a host runtime that stands in for the Wii
-hardware and SDK (memory, threads, disc, saves, Wii Remote, GPU, audio).
+Mario Super Sluggers (Wii) running as a Windows program. The game's code has been recompiled to C and
+runs on a small runtime that takes the place of the Wii's hardware, so there's no emulator involved.
 
-This is the Windows version of [PotatoCannon11/mss-recomp](https://github.com/PotatoCannon11/mss-recomp),
-which did the recompilation and the original runtime. **On Linux, use that project.** This fork adds:
+This is the Windows fork of [PotatoCannon11/mss-recomp](https://github.com/PotatoCannon11/mss-recomp),
+which did the recompilation itself. If you're on Linux, use that project instead.
 
-- **Windows support** (MinGW-w64 + SDL2 + OpenGL), and
-- a **one-step build from your own disc image**: no decompilation project or `symbols.txt` needed.
+**You need your own copy of the game.** Nothing from the game is in this repository. You'll need a disc
+image of the **USA release (RMBE01)** as a `.wbfs`, `.iso` or `.rvz` file.
 
-**Bring your own game.** Nothing from the game is stored in this repository. You need your own
-Mario Super Sluggers disc image, **USA release (RMBE01)**, as `.wbfs`, `.iso` or `.rvz`.
+## Installing
 
-## Installation
+You'll need 64-bit Windows 10 (version 1803) or newer, a graphics driver with OpenGL 4.4, and about
+3 GB of free space.
 
-Requirements: Windows 10 (version 1803) or newer, 64-bit, a graphics driver with OpenGL 4.4, and about
-3 GB of free disk space.
+1. On this page, click the green **Code** button, then **Download ZIP**. Right-click the ZIP and choose
+   **Extract All**. Put the folder somewhere it can stay, like Documents.
+2. Drag your disc image onto **`build-windows.bat`** in that folder (or double-click it and pick the
+   disc image when it asks).
 
-1. **Download the code:** on this page click the green **Code** button → **Download ZIP**, then
-   right-click the ZIP → **Extract All**. Put it somewhere permanent, such as your Documents folder.
-2. **Build the game:** drag your disc image (`.wbfs` or `.iso`) onto **`build-windows.bat`** in the
-   extracted folder. Or double-click `build-windows.bat` and pick the disc image when it asks.
+   Windows may say "Windows protected your PC", since the file was downloaded. Click **More info**, then
+   **Run anyway**. A window opens and takes care of the rest:
+   - The first time, it installs the compiler it needs (MSYS2, about 1 GB) through Windows' `winget`.
+     Say yes if Windows asks for permission. If your Windows doesn't have `winget`, it offers to install
+     it or opens its Microsoft Store page.
+   - It checks the disc is the USA version, extracts it and builds the game. This takes a few minutes.
+   - It says **Done!** when it's finished.
+3. Open **`build\Launcher.exe`**, set up your controls, and press **Play**. To get a desktop shortcut,
+   right-click it, choose **Show more options**, then **Send to**, then **Desktop (create shortcut)**.
 
-   If Windows shows "Windows protected your PC" (it does for downloaded `.bat` files), click
-   **More info** → **Run anyway**. A window opens and does everything:
-   - The first time, it installs the compiler it needs (MSYS2, about 1 GB) using Windows' own `winget`.
-     If Windows asks for permission, say yes. If `winget` itself is missing (some older or trimmed-down
-     Windows installs), the builder offers to install it (Microsoft's "App Installer") or opens its
-     Microsoft Store page.
-   - It checks that your disc is the USA version, then extracts it and builds the game. This takes a
-     few minutes.
-   - It says **Done!** when it has finished.
-3. **Play:** double-click **`build\Launcher.exe`**, set up your controls and options, and press **Play**.
-   For quick access, right-click it → **Show more options** → **Send to** → **Desktop (create shortcut)**.
+The `build` folder has everything the game needs, so you can move or copy it on its own.
 
-The `build` folder holds everything the game needs (`mss.exe`, `Launcher.exe`, the SDL DLLs and the game
-files in `build\disc`), so you can also move or copy it anywhere on its own.
+**Updating:** download the new ZIP, extract it, and drag your disc image onto `build-windows.bat` in
+the new folder. Your saves, controls and cheats live in `%APPDATA%\mss-recomp`, so they carry over.
 
-**Updating:** download the new ZIP, extract it, and drag your disc image onto `build-windows.bat` in the
-new folder. Your saves and controls are kept separately (in `%APPDATA%\mss-recomp`), so they carry over.
+## The launcher
+
+- **Controls:** set up players 1 to 4 (see below).
+- **Game:** fullscreen, 4:3, internal resolution, texture packs, rumble, **Unlock everything**, a log
+  window for troubleshooting, and buttons to open the saves, mods and textures folders.
+- **Cheats:** Gecko codes (see below).
+- **Netplay:** host or join an online game.
+
+The game's sound plays at 80% by default, since it's very loud otherwise. Esc quits, and Alt+Enter or F11
+switches fullscreen on and off. The window can be any size or shape: the picture fills it without
+stretching, and wider windows just show more to the sides.
 
 ## Controls
 
-Up to four players, each with their own **control mode**, device and bindings (launcher: Controls tab,
-pick the player at the top):
+Each player (1 to 4) has a control mode, a device, and their own binds. Pick the player at the top of the
+Controls tab.
 
-| Mode | What it is |
-|---|---|
-| **Emulated Wii Remote** | bind the Wii Remote's and Nunchuk's buttons, the Nunchuk stick, motions (sideways swing, overhand swing down, shake: held = repeated), the pointer and tilt, as in an emulator; the game's own schemes, picked in its Controls screen as on a Wii. "Sideways D-Pad Toggle" switches the d-pad between upright and the remote held sideways, like Dolphin's Toggle Sideways (it starts upright). Nothing is bound to start with (the launcher warns if you press Play without any binds); the game shows its own Wii button icons |
-| **Real Wii Remote** | a Wii Remote (+ Nunchuk) paired with Windows: Settings > Bluetooth & devices > Add device > Bluetooth, press the red sync button (or 1 and 2), pick Nintendo RVL-CNT-01; buttons, motion, pointer (needs a sensor bar), rumble and the player LED as on a Wii (no speaker sounds) |
+**Emulated Wii Remote** works like Dolphin: you bind your keyboard, mouse or controller to the Wii
+Remote and Nunchuk buttons, the Nunchuk stick, the pointer, tilt and motions (swing sideways, swing down,
+shake). You then pick the game's control scheme in its own Controls screen, the same as on a Wii.
+- Nothing is bound to start with. The launcher warns you if you press Play without any binds.
+- **Sideways D-Pad Toggle** switches the d-pad between upright and sideways, like Dolphin's toggle. It
+  starts upright, and a small message in the corner shows which way it's set.
+- Tick **Nunchuk plugged in** if you want the Nunchuk.
+- Xbox, PlayStation and Switch controllers are recognised by name. Any other controller works with its
+  raw buttons and sticks.
 
-Each player picks a device: any device (keyboard, mouse and every controller), keyboard and mouse,
-controller 1-4 (in the order Windows lists them; the launcher shows their names) or Wii Remote 1-4.
-Player 1 starts as an Emulated Wii Remote on any device; the others are off until set up. In netplay everybody plays
-with their own Player 1 settings.
+**Real Wii Remote** uses an actual Wii Remote paired with Windows. Go to Settings, Bluetooth & devices,
+Add device, Bluetooth, then press the red sync button under the battery cover (or 1 and 2 together) and
+pick Nintendo RVL-CNT-01. The pointer needs a sensor bar.
 
-Any key, mouse button or controller input can be bound to a Wii Remote or Nunchuk input: Xbox (XInput)
-and PlayStation / Switch pads by name, any other (DirectInput) controller by its raw buttons, sticks,
-triggers and hats. Set them up in the launcher's **Controls** tab: double-click an action and press the
-key, mouse button or controller input; right-click to remove one. They're saved in
-`%APPDATA%\mss-recomp\controls.ini`, which can also be edited by hand.
+> **Real Wii Remotes haven't been tested yet.** If you try one, please
+> [open an issue](https://github.com/Cobalt246/mss-recomp-windows/issues) and let us know how it went,
+> good or bad.
 
-Nothing is bound until you bind it. The game shows its own Wii button icons. The pointer follows the mouse exactly (the Wii's pointer smoothing is
-off). Esc quits; Alt+Enter or F11 switches fullscreen on and off.
+The device for each player can be any device, the keyboard and mouse, controller 1 to 4, or Wii Remote
+1 to 4. The pointer follows the mouse exactly. Rumble goes to the player's controller.
+
+Controls are saved in `%APPDATA%\mss-recomp\controls.ini`, which you can also edit by hand.
 
 ## Netplay
 
-Play with friends over the internet or a local network from the launcher's **Netplay** tab: one
-player hosts (picks a UDP port, forwarded on their router for internet play), the others join with
-`address:port`. Inputs are exchanged in lockstep with the smallest delay the connection allows (one
-frame, 17 ms, on a LAN). Everyone needs this same version and the USA disc; the host's save is used for
-the session without changing anyone's own. Details and status: [docs/NETPLAY.md](docs/NETPLAY.md).
+Play with friends online or on a local network from the **Netplay** tab. One person hosts (they pick a
+UDP port and forward it on their router for online play) and the others join with `address:port`. Up to
+four players.
 
-## Settings
+- Everyone needs the same version of this project and the USA disc.
+- Everyone plays with their own Player 1 settings.
+- The host's save is used for the session. Nobody's own save is changed. If the host has **Unlock
+  everything** on, everyone gets the unlocked save.
+- If someone's PC is slow to start the game, the others wait up to a minute for them.
+- Cheats and mods are switched off during netplay, so the games stay in sync.
 
-The launcher's **Game** tab: fullscreen, 4:3, internal resolution, texture packs, controller rumble, and a log window for troubleshooting
-(otherwise the log goes to `%APPDATA%\mss-recomp\mss.log`), plus buttons that open the saves and mods
-folders. **Save file picture...** replaces the drawing shown next to one of your save files on the file
-select screen with any image, in the game's 16 drawing colours; the old one is kept in `picture-backups`.
-("Unlock everything" plays on its own save with all three files at 100%: an empty file starts as a copy of
-the first one. Their pictures are built in: `python tools/unlock_picture.py file1.png file2.png file3.png`
-makes `runtime/unlock_picture.h`, then rebuild.) Without the launcher, `mss.exe` reads the same options as environment variables:
+More detail is in [docs/NETPLAY.md](docs/NETPLAY.md).
 
-| Option | Effect |
-|---|---|
-| `RT_FULLSCREEN=1` | whole monitor, at its own resolution and shape |
-| `RT_43=1` | 4:3 instead of the default 16:9 widescreen |
-| `RT_SCALE=N` | internal resolution N × the console's 528 lines (default: follows the window height) |
-| `RT_ASPECT_OFF=1` | stretch the picture instead of adapting the view to the window shape |
-| `RT_MODS=a.dll;b.dll` | load mods |
-| `RT_VOLUME=80` | sound volume in percent (default 80) |
-| `RT_RUMBLE=0` | no controller rumble (the game's Wii Remote rumble goes to every connected controller) |
-| `RT_TEXDUMP=1`, `RT_TEXPACKS=0` | dump the game's textures as PNGs / don't load texture packs (see Texture packs) |
-| `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |
+## Unlock everything and save pictures
 
-Any window shape works and the window can be resized live: the picture fills it with nothing stretched
-or cropped (wider shows more to the sides, taller shows more above and below; the HUD keeps its
-proportions). `RT_ASPECT=21:9` sets the shape for headless runs.
+**Unlock everything** (Game tab) plays on a separate save where all three files have everything
+unlocked: every character, star player, stadium and night game. Your own save isn't touched. Any empty
+file starts as a copy of the first one.
 
-**Saves** are kept in `%APPDATA%\mss-recomp\nand`.
-
-## How the build works
-
-`build-windows.bat` (`tools/build-windows.ps1`) installs MSYS2 with `winget` if it's missing (and winget itself, after asking, if that's missing), adds the
-MSYS2 packages for GCC, make, SDL2 and Python, then runs the one-step build in `tools/setup.py`:
-
-1. extracts the disc to `build\disc` with [decomp-toolkit](https://github.com/encounter/decomp-toolkit)
-   (downloads its pinned, checksum-verified release into `tools\` if needed);
-2. checks that `main.dol` is the USA release this runtime was written for;
-3. has dtk analyse `main.dol` and write `build\dtk\symbols.txt` (function boundaries, jump tables);
-4. names the Wii SDK functions the runtime replaces: `tools\rmbe01_names.txt` (found by reading the
-   game's code: interrupt handler registrations, call sites, SDK source order), then
-   `tools\ref_names.txt`; it warns if any replacement finds no function;
-5. recompiles `main.dol` into `build\gen\*.c`, compiles it with the runtime into `build\mss.exe`, and
-   builds the example mods.
-
-Running `build-windows.bat` again skips whatever is already done, so after changing the code it just
-recompiles. `build\mss.exe` with no arguments plays `build\disc`; `mss.exe <main.dol> <extracted disc
-folder>` plays any other extracted copy.
+**Save file picture...** (Game tab) swaps the drawing shown next to one of your save files for any image.
+The game only has 16 drawing colours, so the window shows a preview, and you can try **Dither** for
+photos. The old picture is kept in `%APPDATA%\mss-recomp\picture-backups`.
 
 ## Cheats (Gecko codes)
 
-The launcher's **Cheats** tab takes Gecko codes, the same as for Dolphin or a Wii: **Add code**, paste
-it, tick it. They're kept in `%APPDATA%\mss-recomp\gecko.ini` in Dolphin's format, so a `[Gecko]`
-section copied from Dolphin's game settings works too. Every Gecko code type that works on data runs:
-writes, conditionals and button activators, on/off switches, base address and pointer codes, repeats,
-gotos and subroutines, Gecko registers and memory copies.
+Paste codes in on the **Cheats** tab with **Add code...** and tick the ones you want. They're stored in
+`%APPDATA%\mss-recomp\gecko.ini` in Dolphin's format, so you can also paste a `[Gecko]` section from
+Dolphin's game settings into it.
 
-Codes that change the game's **instructions** (writes into its code, like `042C9210 2C1800FF`) and
-insert codes (`C2` lines: their own instructions, run in place of one of the game's) need one rebuild
-after you add them, and run in a separate copy of the game, `build\mss-gecko.exe`: **Play with codes** on
-the Cheats tab starts it, while **Play** keeps starting your normal game, which the build leaves as it is.
-The game is recompiled ahead of time, so new instructions in memory don't change what runs by themselves:
-the build reads every code in `gecko.ini` (`tools/gecko_patches.py`) and compiles the codes build with
-each instruction they write in both versions, and their own instructions translated; the game then runs
-whichever is in memory, as a Wii would. Only the few files that differ from the normal game are compiled
-again. The launcher tells you when a code needs the rebuild and offers it; after that the code switches
-on and off like any other. Codes that run their own PowerPC code some other way (`C0` / `C4` / `F2` /
-`F4` lines) can't work.
+Codes that only change the game's data (most cheats) just work, including button activators, on/off
+switches, pointer codes and Gecko registers.
+
+Codes that change the game's instructions, or insert their own (`C2` lines), need an extra step, because
+the game was compiled ahead of time and changing instructions in memory doesn't do anything by itself:
+- When you add one, the launcher tells you and asks whether to rebuild now or later. You can also press
+  **Rebuild with codes** at any time.
+- The rebuild compiles your codes into a separate copy of the game. Only the bits that change get
+  recompiled, so it doesn't take long.
+- Press **Play with codes** to play that copy. **Play** still starts the normal, unmodified game.
+- After that, the code turns on and off with its tick box like any other.
+
+`C0`, `C4` and `F2`/`F4` codes can't work in this port.
 
 ## Texture packs
 
-Any of the game's textures can be replaced with your own pictures (higher resolution ones too). Put
-the PNGs in `%APPDATA%\mss-recomp\textures` (the launcher's Game tab has an **Open textures folder**
-button), in any subfolders. They're named the way Dolphin names custom textures
-(`tex1_<width>x<height>_<hash>[_<palette hash>]_<format>.png`), so packs and tools made for Dolphin work
-the same way.
+You can replace any of the game's textures with your own images, at any resolution. Put PNGs in
+`%APPDATA%\mss-recomp\textures` (in any subfolders). They use Dolphin's naming
+(`tex1_<width>x<height>_<hash>[_<palette hash>]_<format>.png`), so Dolphin packs and tools work.
 
-To make one: tick **Dump the game's textures** in the launcher (or `RT_TEXDUMP=1`) and play; every
-texture the game shows is saved once to `textures\dump`. Edit the ones you want, at any size, and put
-them in `textures` (outside `dump`). `RT_TEXPACKS=0` turns packs off.
+To make your own, tick **Dump the game's textures** on the Game tab and play. Every texture the game
+shows is saved once to `textures\dump`. Edit the ones you want and put them in `textures` (not in
+`dump`).
 
 ## Mods
 
-Native mods are C DLLs using `runtime/mod_api.h`. A mod
-can hook any recompiled game function by name (run before it, replace it, or call the original and
-post-process), read and write game memory, run code every frame, read or rewrite player 1's Wii Remote
-(as built from their binds) before the game reads it (`on_input`; not with a real Wii Remote), and draw overlays with OpenGL just before each frame is shown
-(`on_present`). Unhooked functions cost one bit test at entry.
+Mods are DLLs written in C against `runtime/mod_api.h`. A mod can hook any game function by name, read
+and write the game's memory, run code every frame, change Player 1's input before the game sees it, and
+draw on top of the picture with OpenGL.
 
-The build also compiles the examples into `build\mods`: `rainbow.dll` (tints lit colours through the
-rainbow), `autoswing.dll` (the 2 button does a full swing) and `fpsbar.dll` (a frame-time bar). To use
-one, copy it to `%APPDATA%\mss-recomp\mods` (paste that into File Explorer's address bar and create the
-`mods` folder if it isn't there), or list it in `RT_MODS`. Your own mods: put a `.c` file in `mods\` and
-run `build-windows.bat` again.
+The build makes three examples in `build\mods`: `rainbow.dll` (colours cycle through the rainbow),
+`autoswing.dll` (pressing 2 does a full swing) and `fpsbar.dll` (a frame-time bar). To use one, copy it
+to `%APPDATA%\mss-recomp\mods` (the Game tab has a button for that folder). To make your own, put a `.c`
+file in `mods\` and run `build-windows.bat` again.
 
-## Known limits
+## Known issues
 
-- Only the USA disc (RMBE01) is supported: the function names in `tools/rmbe01_names.txt` are addresses
-  in that build.
-- Real Wii Remotes: no speaker sounds, no Wii MotionPlus.
-- A few of the original project's debugging tools are Linux-only: the host profiler (`RT_HOSTPROF`),
-  data watchpoints (`RT_WATCH`) and the `kill -USR1` thread dump (use `RT_DUMP_AFTER=<seconds>`).
-- The code still builds on Linux, but this fork is tested and documented for Windows only.
-- `STATUS.md` is the original project's development log.
+- Only the USA disc (RMBE01) is supported.
+- Real Wii Remotes are untested (see above), and the remote's speaker doesn't play sounds.
+- The code still builds on Linux, but this fork is only tested on Windows.
+
+## Running without the launcher
+
+`build\mss.exe` with no arguments plays the game in `build\disc`. `mss.exe <main.dol> <disc folder>`
+plays another extracted copy. The launcher's options are environment variables:
+
+| Option | What it does |
+|---|---|
+| `RT_FULLSCREEN=1` | fullscreen at the monitor's own resolution |
+| `RT_43=1` | 4:3 instead of 16:9 |
+| `RT_SCALE=N` | internal resolution, N times the Wii's 528 lines (default: follows the window) |
+| `RT_ASPECT_OFF=1` | stretch the picture instead of fitting it to the window |
+| `RT_VOLUME=80` | volume in percent (default 80) |
+| `RT_RUMBLE=0` | no controller rumble |
+| `RT_UNLOCK_ALL=1` | the Unlock everything save |
+| `RT_MODS=a.dll;b.dll` | load mods |
+| `RT_TEXDUMP=1`, `RT_TEXPACKS=0` | dump textures / don't load texture packs |
+| `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to save frames, `RT_WAV=file.wav` to record sound) |
+
+Saves are in `%APPDATA%\mss-recomp\nand` (and `nand-unlocked` for Unlock everything).
+
+## How the build works
+
+`build-windows.bat` runs `tools/build-windows.ps1`. That installs MSYS2 through `winget` if needed (and
+`winget` itself, after asking), adds GCC, make, SDL2 and Python, then runs `tools/setup.py`:
+
+1. extracts the disc to `build\disc` with [decomp-toolkit](https://github.com/encounter/decomp-toolkit),
+   downloading its pinned, checksum-checked release into `tools\` if needed;
+2. checks `main.dol` is the USA release;
+3. has dtk work out the function boundaries and jump tables (`build\dtk\symbols.txt`);
+4. names the Wii SDK functions the runtime replaces (`tools\rmbe01_names.txt`, then
+   `tools\ref_names.txt`);
+5. recompiles `main.dol` into `build\gen\*.c` and builds `build\mss.exe`, the launcher and the example
+   mods;
+6. if any of your Gecko codes change instructions, builds the codes copy as well (`tools/gecko_patches.py`
+   lists them, `build\gen-gecko` holds the few files that differ, and `build\mss-gecko.exe` is the
+   result).
+
+Running it again skips whatever's already done, so after a code change it only recompiles.
 
 ## Source layout
 
-- `build-windows.bat`, `tools/build-windows.ps1` – installs the toolchain and runs the build (game + launcher)
-- `tools/setup.py` – disc image → extracted disc, symbols and generated C
-- `tools/ppcrecomp.py` – Gekko → C translator (all 21k functions, jump tables, paired singles)
-- `runtime/runtime.c` – guest memory map, DOL loader, low-memory boot state, CPU services
-- `runtime/threads.c` – guest threads as host coroutines (fibers on Windows); interrupts at safe points
-- `runtime/disc.c`, `hle.c`, `ios.c` – disc access through the FST; SDK replacements; NAND saves
-- `runtime/wiimote_hid.c` – real Wii Remotes paired with Windows (HID reports: buttons, accelerometer, IR, Nunchuk, rumble, LEDs)
-- `runtime/input.c`, `wpad.c`, `controls.c` – the bindings (keyboard, mouse, XInput / DirectInput) and each
-  player's emulated Wii Remote / Nunchuk built from them
-- `runtime/gecko.c` – Gecko codes (cheats), run at every retrace
-- `runtime/texpack.c` – texture packs and dumps (Dolphin-style names, PNG through Windows' GDI+)
-- `runtime/net.c` – netplay: session setup and the lockstep input exchange
-- `runtime/wpad.c`, `window.c` – the emulated Wii Remote and Nunchuk; window and presentation (SDL2)
-- `tools/launcher/Launcher.cs` – the launcher (controls and options, Windows Forms)
-- `runtime/gpu.c`, `gfx.c` – GX command stream decoding and the OpenGL renderer
-- `runtime/audio.c` – the DSP's AX audio, mixed in software
-- `runtime/platform.c`, `glapi.c` – the Windows-specific pieces (files, libraries, GL loading)
+- `build-windows.bat`, `tools/build-windows.ps1`: install the tools and run the build
+- `tools/setup.py`: disc image to extracted disc, symbols and generated C
+- `tools/ppcrecomp.py`: the PowerPC to C translator
+- `tools/gecko_patches.py`: which instructions Gecko codes change, for the codes build
+- `tools/unlock_picture.py`: makes the Unlock everything save's built-in pictures
+- `tools/launcher/Launcher.cs`: the launcher (Windows Forms)
+- `runtime/runtime.c`: memory, DOL loading, boot state, CPU services
+- `runtime/threads.c`: the game's threads (fibers on Windows), interrupts
+- `runtime/disc.c`, `hle.c`, `ios.c`: disc access, SDK replacements, saves
+- `runtime/input.c`, `wpad.c`, `controls.c`: binds, and each player's Wii Remote built from them
+- `runtime/wiimote_hid.c`: real Wii Remotes paired with Windows
+- `runtime/gecko.c`: the Gecko code handler
+- `runtime/unlock.c`: Unlock everything
+- `runtime/net.c`: netplay
+- `runtime/gpu.c`, `gfx.c`: graphics (GX to OpenGL)
+- `runtime/audio.c`: sound
+- `runtime/texpack.c`: texture packs and dumps
+- `runtime/mod.c`: mod loading and hooks
+- `runtime/window.c`, `platform.c`, `glapi.c`: the window, Windows-specific bits, OpenGL loading
 
 ## Debugging
 
-`RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_PADLOG`, `RT_FPS`, `RT_DUMP_AFTER=<s>` (thread dump),
-`RT_DETERMINISTIC` (virtual time, reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted Wii Remote
-input, see `runtime/wpad.c`; `RT_INPUT_FRAMES=1` times it by frame), `RT_ACTIONS="from-to:wm_2,...;..."`
-(scripted actions, by frame), `RT_SNAP=f1,f2@dir` (memory snapshots for diffing), `RT_STYLE=0/1` (force
-the upright / sideways style). The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from
-an **MSYS2 UCRT64** terminal (Start menu), which `build-windows.bat` installed.
+Useful switches: `RT_TRACE`, `RT_HLELOG`, `RT_GFXLOG`, `RT_PADLOG`, `RT_FPS`, `RT_DUMP_AFTER=<seconds>`
+(thread dump), `RT_DETERMINISTIC` (reproducible runs), `RT_INPUT="from-to:KEYS;..."` (scripted Wii
+Remote input, see `runtime/wpad.c`; add `RT_INPUT_FRAMES=1` to time it by frame),
+`RT_ACTIONS="from-to:wm_2,...;..."` (scripted binds by frame), `RT_MEMDUMP=<frame>:<file>` (memory
+dump), `RT_WINDOW_HIDDEN=1` with `RT_WINSHOT=<frame>:<file>` (a silent hidden window and a screenshot of
+it), `RT_NET_LAG`, `RT_NET_JITTER`, `RT_NET_LOSS` (a fake bad connection for netplay testing).
+
+The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from an **MSYS2 UCRT64**
+terminal, which `build-windows.bat` installed. A few of the original project's tools are Linux-only: the
+host profiler (`RT_HOSTPROF`), watchpoints (`RT_WATCH`) and the `kill -USR1` thread dump.
+`STATUS.md` is the original project's development log.

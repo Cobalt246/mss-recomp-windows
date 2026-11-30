@@ -63,7 +63,7 @@ build/%.dll: $(DLL_DIR)%.dll
 
 build/obj/%.o: build/gen/%.c runtime/cpu.h | build/obj
 	$(CC) $(CFLAGS) -c $< -o $@
-build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h runtime/platform.h runtime/glapi.h $(wildcard build/gen/names.h) | build/obj
+build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h runtime/platform.h runtime/glapi.h runtime/input.h $(wildcard build/gen/names.h) | build/obj
 	$(CC) $(CFLAGS) -W -Wall -c $< -o $@
 build/obj:
 	mkdir -p $@

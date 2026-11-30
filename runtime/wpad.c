@@ -147,6 +147,20 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
             {ACT_WM_MINUS, 0x1000}, {ACT_WM_HOME, 0x8000}, {ACT_WM_UP, 0x0008}, {ACT_WM_DOWN, 0x0004},
             {ACT_WM_LEFT, 0x0001}, {ACT_WM_RIGHT, 0x0002}};
         for (unsigned i = 0; i < sizeof B / sizeof *B; i++) if (input_pressed_p(pl, B[i].a)) btn |= B[i].bit;
+        /* "Rotate the d-pad" (as Dolphin's Toggle Sideways): each press switches between upright and the
+         * remote held sideways (top to the left), where the d-pad you press up is the remote's Right,
+         * right its Down, down its Left, left its Up. Starts upright. */
+        static u8 sideways[4], rot_was[4];
+        int rot = input_pressed_p(pl, ACT_WM_ROTATE);
+        if (rot && !rot_was[pl]) {
+            sideways[pl] ^= 1;
+            fprintf(stderr, "input: player %d d-pad %s\n", pl + 1, sideways[pl] ? "sideways" : "upright");
+        }
+        rot_was[pl] = (u8)rot;
+        if (sideways[pl]) {
+            u16 d = btn & 0x000F;   /* left 1, right 2, down 4, up 8 */
+            btn = (u16)((btn & ~0x000F) | (d & 0x0008 ? 0x0002 : 0) | (d & 0x0002 ? 0x0004 : 0) | (d & 0x0004 ? 0x0001 : 0) | (d & 0x0001 ? 0x0008 : 0));
+        }
         nc = H(NC_C); nz = H(NC_Z);
         nx = V(NC_RIGHT) - V(NC_LEFT);
         ny = V(NC_DOWN) - V(NC_UP);

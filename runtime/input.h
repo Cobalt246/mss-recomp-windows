@@ -21,6 +21,7 @@
     X(WM_DOWN,          "D-pad down", "Emulated Wii Remote") \
     X(WM_LEFT,          "D-pad left", "Emulated Wii Remote") \
     X(WM_RIGHT,         "D-pad right", "Emulated Wii Remote") \
+    X(WM_ROTATE,        "Rotate the d-pad (toggle: upright / sideways)", "Emulated Wii Remote") \
     X(WM_SWING,         "Swing sideways (batting)", "Emulated Wii Remote") \
     X(WM_THROW,         "Swing down, overhand (pitching: once to pull up, again to throw; fielders' throws)", "Emulated Wii Remote") \
     X(WM_SHAKE,         "Shake (dash, cheer)", "Emulated Wii Remote") \

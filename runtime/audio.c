@@ -217,7 +217,7 @@ static void audio_open(void) {
         u8 hdr[44] = {0};
         fwrite(hdr, 1, 44, wav);
     }
-    if (ENV("RT_HEADLESS") || !plat_has_display()) return;
+    if (ENV("RT_HEADLESS") || ENV("RT_WINDOW_HIDDEN") || !plat_has_display()) return;   /* (hidden window: a test, silent) */
     extern pthread_mutex_t g_sdl_lock;
     pthread_mutex_lock(&g_sdl_lock);
     sdl_audio_init();
@@ -266,6 +266,11 @@ void ai_block_done(void) {
         u32 n = play_len / 2;
         for (u32 i = 0; i < n; i++) pcm[i] = (s16)r16(play_addr + 2 * i);
         if (wav) { fwrite(pcm, 2, n, wav); wav_bytes += n * 2; }
+        /* the volume: RT_VOLUME=<percent>, 80 by default (the game is loud at full scale); only what goes to
+         * the speakers, the game's own buffers (and recordings) stay as they are */
+        static int vol = -1;
+        if (vol < 0) { vol = ENV("RT_VOLUME") ? atoi(ENV("RT_VOLUME")) : 80; if (vol < 0) vol = 0; if (vol > 200) vol = 200; }
+        if (vol != 100) for (u32 i = 0; i < n; i++) pcm[i] = clamp16(pcm[i] * vol / 100);
         if (audio_dev && SDL_GetQueuedAudioSize_(audio_dev) < 32000 * 4 / 5)   /* keep latency under 200 ms */
             SDL_QueueAudio_(audio_dev, pcm, n * 2);
     }

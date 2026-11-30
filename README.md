@@ -90,6 +90,7 @@ makes `runtime/unlock_picture.h`, then rebuild.) Without the launcher, `mss.exe`
 | `RT_SCALE=N` | internal resolution N × the console's 528 lines (default: follows the window height) |
 | `RT_ASPECT_OFF=1` | stretch the picture instead of adapting the view to the window shape |
 | `RT_MODS=a.dll;b.dll` | load mods |
+| `RT_VOLUME=80` | sound volume in percent (default 80) |
 | `RT_RUMBLE=0` | no controller rumble (the game's Wii Remote rumble goes to every connected controller) |
 | `RT_TEXDUMP=1`, `RT_TEXPACKS=0` | dump the game's textures as PNGs / don't load texture packs (see Texture packs) |
 | `RT_HEADLESS=1` | no window (with `RT_FRAMES=dir` to dump frames, `RT_WAV=file.wav` to record audio) |

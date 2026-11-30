@@ -9,36 +9,36 @@
 
 #define ACTIONS(X)                                                                                  \
     /* id                label                        group */                                     \
-    /* the Wii Remote and Nunchuk themselves, as in an emulator */                                  \
-    X(WM_A,             "A", "Emulated Wii Remote") \
-    X(WM_B,             "B", "Emulated Wii Remote") \
-    X(WM_1,             "1", "Emulated Wii Remote") \
-    X(WM_2,             "2", "Emulated Wii Remote") \
-    X(WM_PLUS,          "Plus (+)", "Emulated Wii Remote") \
-    X(WM_MINUS,         "Minus (-)", "Emulated Wii Remote") \
-    X(WM_HOME,          "HOME", "Emulated Wii Remote") \
-    X(WM_UP,            "D-pad up", "Emulated Wii Remote") \
-    X(WM_DOWN,          "D-pad down", "Emulated Wii Remote") \
-    X(WM_LEFT,          "D-pad left", "Emulated Wii Remote") \
-    X(WM_RIGHT,         "D-pad right", "Emulated Wii Remote") \
-    X(WM_ROTATE,        "Rotate the d-pad (toggle: upright / sideways)", "Emulated Wii Remote") \
-    X(WM_SWING,         "Swing sideways (batting)", "Emulated Wii Remote") \
-    X(WM_THROW,         "Swing down, overhand (pitching: once to pull up, again to throw; fielders' throws)", "Emulated Wii Remote") \
-    X(WM_SHAKE,         "Shake (dash, cheer)", "Emulated Wii Remote") \
-    X(WM_POINT_UP,      "Pointer up", "Emulated Wii Remote") \
-    X(WM_POINT_DOWN,    "Pointer down", "Emulated Wii Remote") \
-    X(WM_POINT_LEFT,    "Pointer left", "Emulated Wii Remote") \
-    X(WM_POINT_RIGHT,   "Pointer right", "Emulated Wii Remote") \
-    X(WM_TILT_LEFT,     "Tilt left", "Emulated Wii Remote") \
-    X(WM_TILT_RIGHT,    "Tilt right", "Emulated Wii Remote") \
-    X(WM_TILT_UP,       "Tilt up (point the tip up)", "Emulated Wii Remote") \
-    X(WM_TILT_DOWN,     "Tilt down (point the tip down)", "Emulated Wii Remote") \
-    X(NC_C,             "Nunchuk C", "Emulated Wii Remote") \
-    X(NC_Z,             "Nunchuk Z", "Emulated Wii Remote") \
-    X(NC_UP,            "Nunchuk stick up", "Emulated Wii Remote") \
-    X(NC_DOWN,          "Nunchuk stick down", "Emulated Wii Remote") \
-    X(NC_LEFT,          "Nunchuk stick left", "Emulated Wii Remote") \
-    X(NC_RIGHT,         "Nunchuk stick right", "Emulated Wii Remote")
+    /* the Wii Remote and Nunchuk themselves, as in an emulator; the group is the launcher's category */ \
+    X(WM_A,            "A", "Wiimote Buttons") \
+    X(WM_B,            "B", "Wiimote Buttons") \
+    X(WM_1,            "1", "Wiimote Buttons") \
+    X(WM_2,            "2", "Wiimote Buttons") \
+    X(WM_PLUS,         "Plus (+)", "Wiimote Buttons") \
+    X(WM_MINUS,        "Minus (-)", "Wiimote Buttons") \
+    X(WM_HOME,         "HOME", "Wiimote Buttons") \
+    X(WM_UP,           "D-pad up", "Wiimote Buttons") \
+    X(WM_DOWN,         "D-pad down", "Wiimote Buttons") \
+    X(WM_LEFT,         "D-pad left", "Wiimote Buttons") \
+    X(WM_RIGHT,        "D-pad right", "Wiimote Buttons") \
+    X(WM_ROTATE,       "Rotate the d-pad (toggle: upright / sideways)", "Wiimote Buttons") \
+    X(NC_C,            "Nunchuk C", "Nunchuck") \
+    X(NC_Z,            "Nunchuk Z", "Nunchuck") \
+    X(NC_UP,           "Nunchuk stick up", "Nunchuck") \
+    X(NC_DOWN,         "Nunchuk stick down", "Nunchuck") \
+    X(NC_LEFT,         "Nunchuk stick left", "Nunchuck") \
+    X(NC_RIGHT,        "Nunchuk stick right", "Nunchuck") \
+    X(WM_POINT_UP,     "Pointer up", "Pointer") \
+    X(WM_POINT_DOWN,   "Pointer down", "Pointer") \
+    X(WM_POINT_LEFT,   "Pointer left", "Pointer") \
+    X(WM_POINT_RIGHT,  "Pointer right", "Pointer") \
+    X(WM_SHAKE,        "Shake (dash, cheer)", "Motion") \
+    X(WM_SWING,        "Swing sideways (batting)", "Motion") \
+    X(WM_THROW,        "Swing down, overhand (pitching: once to pull up, again to throw; fielders' throws)", "Motion") \
+    X(WM_TILT_LEFT,    "Tilt left", "Motion") \
+    X(WM_TILT_RIGHT,   "Tilt right", "Motion") \
+    X(WM_TILT_UP,      "Tilt up (point the tip up)", "Motion") \
+    X(WM_TILT_DOWN,    "Tilt down (point the tip down)", "Motion")
 
 typedef enum {
 #define X(id, label, group) ACT_##id,

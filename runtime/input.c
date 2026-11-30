@@ -112,7 +112,7 @@ static int pmode[NPL] = {MODE_GAMEPAD, MODE_OFF, MODE_OFF, MODE_OFF};
 static int pdev[NPL] = {DEV_ANY, DEV_PAD1 + 1, DEV_PAD1 + 2, DEV_PAD1 + 3};
 static int pnunchuk[NPL];          /* off by default: the sideways scheme */
 static int pflip[NPL] = {1, 1, 1, 1};
-static const char *MODE_NAMES[] = {"off", "gamepad", "wiimote", "real"};
+static const char *MODE_NAMES[] = {"off", "context", "wiimote", "real"};   /* "gamepad": the old name of "context" */
 int input_player_mode(int pl) { return pl >= 0 && pl < NPL ? pmode[pl] : MODE_OFF; }
 int input_player_nunchuk(int pl) { return pl >= 0 && pl < NPL && pnunchuk[pl]; }
 int input_player_flipmenu(int pl) { return pl >= 0 && pl < NPL && pflip[pl]; }
@@ -260,7 +260,7 @@ static void write_defaults(const char *path) {
                "#   (Xbox / XInput and other known controllers; a = bottom face button),\n"
                "# joy:b<n> joy:a<n>+ joy:a<n>- joy:h<n>up/down/left/right (any DirectInput device, raw).\n"
                "# The launcher edits this file; delete it to get the defaults back.\n"
-               "# Each player: mode = off / gamepad / wiimote (emulated) / real (a real Wii Remote),\n"
+               "# Each player: mode = off / context (context sensitive) / wiimote (emulated) / real (a real Wii Remote),\n"
                "# device = any / keyboard / controller1-4 / wiimote1-4, nunchuk = 1 / 0 (emulated remote).\n");
     for (int pl = 0; pl < NPL; pl++) {
         char dn[16];
@@ -359,6 +359,7 @@ void input_init(void) {
         while (isspace((unsigned char)*v)) v++;
         if (!strcasecmp(k, "mode")) {
             for (int m = 0; m < 4; m++) if (!strcasecmp(v, MODE_NAMES[m])) pmode[pl] = m;
+            if (!strcasecmp(v, "gamepad")) pmode[pl] = MODE_GAMEPAD;
             continue;
         }
         if (!strcasecmp(k, "device")) { pdev[pl] = dev_parse(v); continue; }

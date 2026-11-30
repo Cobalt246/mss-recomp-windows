@@ -175,8 +175,8 @@ class Launcher : Form {
     Label modeHelp;
     bool filling;
     List<string> padNames = new List<string>();
-    static readonly string[] MODES = { "off", "gamepad", "wiimote", "real" };
-    static readonly string[] MODE_LABELS = { "Not playing", "Gamepad (this port's controls)", "Emulated Wii Remote (bind the remote's buttons)", "Real Wii Remote" };
+    static readonly string[] MODES = { "off", "context", "wiimote", "real" };
+    static readonly string[] MODE_LABELS = { "Not playing", "Context Sensitive", "Emulated Wii Remote", "Real Wii Remote" };
     CheckBox fullscreen, aspect43, showLog, rumble, texPacks, texDump, unlockAll;
     ComboBox scale, glyphs;
     static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo", "keyboard", "off" };
@@ -250,7 +250,7 @@ class Launcher : Form {
     }
 
     PlayerCfg NewPlayer(int i) {
-        var pc = new PlayerCfg { Mode = i == 0 ? "gamepad" : "off", Device = i == 0 ? "any" : "controller" + (i + 1) };
+        var pc = new PlayerCfg { Mode = i == 0 ? "context" : "off", Device = i == 0 ? "any" : "controller" + (i + 1) };
         foreach (var a in actions) pc.Binds[a.Id] = new List<string>(a.Defaults);
         return pc;
     }
@@ -276,7 +276,7 @@ class Launcher : Form {
             int eq = line.IndexOf('=');
             if (eq < 0) continue;
             string id = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-            if (id == "mode") { players[pl].Mode = Array.IndexOf(MODES, v) >= 0 ? v : "gamepad"; continue; }
+            if (id == "mode") { players[pl].Mode = Array.IndexOf(MODES, v) >= 0 ? v : "context"; continue; }   // (the old "gamepad" is context sensitive)
             if (id == "device") { players[pl].Device = v; continue; }
             if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
             if (id == "flipmenu") { players[pl].FlipMenu = v != "0"; continue; }
@@ -289,7 +289,7 @@ class Launcher : Form {
         sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
         sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
         sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file for the defaults.");
-        sb.AppendLine("# Each player: mode = off / gamepad / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
+        sb.AppendLine("# Each player: mode = off / context (context sensitive) / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
         for (int i = 0; i < 4; i++) {
             var pc = players[i];
             sb.AppendLine();
@@ -340,8 +340,10 @@ class Launcher : Form {
         flipBox.Checked = pc.FlipMenu;
         flipBox.Visible = pc.Mode == "wiimote";
         modeHelp.Text =
-            pc.Mode == "gamepad" ? "Every action bindable; the game's Controls screen stays on the Nunchuk scheme (batting and pitching sideways)." :
-            pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator. Pick the scheme (Wii Remote, Nunchuk, sideways) in the game's Controls screen." :
+            pc.Mode == "context" ? "This port's controls: every action has its own binding, and each input only does what makes sense in that part " +
+                                   "of the game. Button icons show your binds. The game's Controls screen stays on the Nunchuk scheme (batting and pitching sideways)." :
+            pc.Mode == "wiimote" ? "Bind the Wii Remote's and Nunchuk's buttons and motions, as in an emulator (the defaults: the remote held sideways). " +
+                                   "Pick the scheme in the game's Controls screen. The game shows its own Wii button icons." :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
                                 "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :
             "This player isn't playing.";
@@ -359,8 +361,8 @@ class Launcher : Form {
         modeBox.Items.AddRange(MODE_LABELS);
         deviceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
         nunchukBox = new CheckBox { Text = "Nunchuk plugged in", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-        flipBox = new CheckBox { Text = "Flip D-pad on main menu", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-        new ToolTip().SetToolTip(flipBox, "The d-pad is bound as the remote is held sideways; menus outside a match read it upright, so it's turned back there.");
+        flipBox = new CheckBox { Text = "Flip D-pad in menus", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        new ToolTip().SetToolTip(flipBox, "The d-pad is bound as the remote is held sideways; menus (outside a match, and the pause menu) read it upright, so it's turned back there.");
         modeHelp = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 6, 3, 6) };
         top.Controls.Add(playerBox, 0, 0);
         top.Controls.Add(modeBox, 1, 0);

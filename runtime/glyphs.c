@@ -40,6 +40,7 @@ static int glyphs_off(void) { const char *g = ENV("RT_GLYPHS"); return g && !str
 
 int glyphs_is_button_font(int fmt, int w, int h, unsigned hash) {
     if (fmt != 8 || w != 128 || h != 128 || glyphs_off()) return 0;
+    if (input_player_mode(0) != MODE_GAMEPAD) return 0;   /* a Wii Remote (emulated or real): the game's own icons */
     if (ENV("RT_GLYPHLOG")) fprintf(stderr, "glyphs: C4 128x128 texture, hash %08X\n", hash);
     return hash == FONT_HASH;
 }
@@ -51,7 +52,6 @@ typedef struct { char bind[4][48]; int n; } IconBind;   /* n = 0: keep the game'
 static void icon_bindings(int icon, int style, IconBind *ib) {
     int acts[4];
     memset(ib, 0, sizeof *ib);
-    if (input_player_mode(0) == MODE_REAL) return;   /* a real Wii Remote: the game's own icons */
     int n = controls_glyph_actions(icon, acts);
     for (int i = 0; i < n; i++)
         if (!input_binding_for((Action)acts[i], style, ib->bind[i], sizeof ib->bind[i])) {

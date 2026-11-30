@@ -278,7 +278,39 @@ static void write_files(const char *root) {
         if (f) { fwrite(files[i].data, 1, files[i].size, f); fclose(f); }
     }
 }
-/* a fresh temporary save folder for this session, holding the host's save */
+/* empties a folder (what an earlier session left in our temporary save folder) */
+static void empty_dir(const char *dir) {
+#ifdef _WIN32
+    char pat[720];
+    snprintf(pat, sizeof pat, "%s/*", dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..")) continue;
+        char p[900];
+        snprintf(p, sizeof p, "%s/%s", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { empty_dir(p); RemoveDirectoryA(p); }
+        else { SetFileAttributesA(p, FILE_ATTRIBUTE_NORMAL); DeleteFileA(p); }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+#else
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        char p[900];
+        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+        struct stat st;
+        if (!lstat(p, &st) && S_ISDIR(st.st_mode)) { empty_dir(p); rmdir(p); }
+        else unlink(p);
+    }
+    closedir(d);
+#endif
+}
+/* a fresh temporary save folder for this session, holding exactly the host's save: anything an earlier
+ * session left there would make this machine's game differ from the others' */
 static void use_session_nand(void) {
     static char dir[700];
     const char *tmp = getenv("TEMP");
@@ -286,6 +318,7 @@ static void use_session_nand(void) {
     if (!tmp) tmp = "/tmp";
     snprintf(dir, sizeof dir, "%s/mss-netplay-%d", tmp, me);
     mkdir(dir, 0755);
+    empty_dir(dir);
     write_files(dir);
     char env[760];
     snprintf(env, sizeof env, "RT_NAND=%s", dir);
@@ -305,8 +338,10 @@ static u64 source_hash(void) {
 static int measure_delay(double rtt_ms) {
     if (ENV("RT_NET_DELAY")) return atoi(ENV("RT_NET_DELAY")) < 1 ? 1 : atoi(ENV("RT_NET_DELAY"));
     /* a frame for retrace t is sent at the sender's retrace t - delay: it must cross the network (half
-     * the round trip) plus some margin for jitter in less than delay retraces */
-    double need = rtt_ms / 2 + 4.0;
+     * the round trip) plus some margin for jitter in less than delay retraces. With 3-4 players the
+     * others' frames come through the host: one player to the host and on to another, up to a whole
+     * (worst) round trip */
+    double need = (players > 2 ? rtt_ms : rtt_ms / 2) + 4.0;
     int d = (int)(need / 16.683) + 1;
     return d < 1 ? 1 : d > 12 ? 12 : d;
 }
@@ -647,8 +682,10 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]) {
     }
     u32 t = (u32)tick;
     pthread_mutex_lock(&mu);
-    ring[me][(t + delay) % RING] = *local;
-    if (have[me] == t + delay) have[me] = t + delay + 1;
+    if (t + delay >= have[me]) {   /* (not over the neutral start frames the others have too) */
+        ring[me][(t + delay) % RING] = *local;
+        have[me] = t + delay + 1;
+    }
     if (t % HASH_EVERY == 0) {   /* the game's state at this retrace, for the desync check */
         my_last_hash = mem_hash(t); my_last_hash_tick = t;
         my_hash[(t / HASH_EVERY) % (sizeof my_hash / sizeof *my_hash)] = my_last_hash;

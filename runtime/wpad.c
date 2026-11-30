@@ -206,7 +206,12 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
     motion(&sw[ch], rest, acc);
     if (ENV("RT_SWLOG") && t0) fprintf(stderr, "swing ch%d t%d g%d acc %.2f %.2f %.2f (tick %llu)\n", ch, t0, g0, acc[0], acc[1], acc[2], (unsigned long long)ticks);
     if (pl == 0 && g_wm.present && g_wm.have_accel && !sw[ch].t) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
-    if (pl == 0) { g_pad.acc_x = acc[0]; g_pad.acc_y = acc[1]; g_pad.acc_z = acc[2]; g_pad.swing_t = sw[ch].t; }
+    if (pl == 0) {   /* mods' input callbacks: player 1's remote as the game will read it (bindings, motion, pointer) */
+        int nunchuk_now = nunchuk;
+        mod_input_pad(&btn, acc, f, &nx, &ny, &nc, &nz, &nunchuk_now);
+        nunchuk = nunchuk_now;
+        g_pad.acc_x = acc[0]; g_pad.acc_y = acc[1]; g_pad.acc_z = acc[2]; g_pad.swing_t = sw[ch].t;
+    }
     for (int k = 0; k < 3; k++) f->acc[k] = (s16)(acc[k] * 100);
     if (nunchuk) {
         f->flags |= WF_NUNCHUK;
@@ -230,8 +235,6 @@ void wpad_tick(CPU *c) {
     if (ENV("RT_STYLE"))   /* debug: force every player's control style (0 upright, 1 sideways) in the Controls table */
         for (int p = 0; p < 4; p++) mw8(0x8063B7F0u + 3 * p, (u8)atoi(ENV("RT_STYLE")));
     wiimote_poll();
-    void mod_input(void);
-    mod_input();
     if (net_active()) {   /* our player 1's frame goes to everybody; every channel's frame comes back */
         WiiFrame local;
         build_frame(0, net_local_channel(), &local);

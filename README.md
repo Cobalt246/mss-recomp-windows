@@ -143,8 +143,8 @@ them in `textures` (outside `dump`). `RT_TEXPACKS=0` turns packs off.
 
 Native mods are C DLLs using `runtime/mod_api.h`. A mod
 can hook any recompiled game function by name (run before it, replace it, or call the original and
-post-process), read and write game memory, run code every frame, rewrite the Wii Remote state before
-the game reads it (`on_input`), and draw overlays with OpenGL just before each frame is shown
+post-process), read and write game memory, run code every frame, read or rewrite player 1's Wii Remote
+(as built from their binds) before the game reads it (`on_input`; not with a real Wii Remote), and draw overlays with OpenGL just before each frame is shown
 (`on_present`). Unhooked functions cost one bit test at entry.
 
 The build also compiles the examples into `build\mods`: `rainbow.dll` (tints lit colours through the

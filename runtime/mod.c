@@ -41,14 +41,17 @@ static struct { MssPresentFn fn; void *user; } presents[MAX_CB];
 static int npresents;
 
 /* game thread, once per tick after the host input is gathered */
-void mod_input(void) {
+/* wpad.c, each tick: player 1's remote as the game will read it (from their bindings, motions, pointer,
+ * scripted input), for the mods' input callbacks to read or change. Nunchuk stick -1..1, +y down. */
+void mod_input_pad(u16 *buttons, float acc[3], WiiFrame *f, float *nx, float *ny, int *nc, int *nz, int *nunchuk) {
     if (!ninputs) return;
-    MssPad p = {g_pad.buttons, g_pad.acc_x, g_pad.acc_y, g_pad.acc_z, g_pad.ir_x, g_pad.ir_y, g_pad.ir_valid,
-                g_pad.nc_x, g_pad.nc_y, g_pad.nc_c, g_pad.nc_z};
+    MssPad p = {*buttons, acc[0], acc[1], acc[2], f->ir_x, f->ir_y, (f->flags & WF_IR) != 0, *nx, *ny, *nc, *nz};
     for (int i = 0; i < ninputs; i++) inputs[i].fn(&p, inputs[i].user);
-    g_pad.buttons = p.buttons; g_pad.acc_x = p.acc_x; g_pad.acc_y = p.acc_y; g_pad.acc_z = p.acc_z;
-    g_pad.ir_x = p.ir_x; g_pad.ir_y = p.ir_y; g_pad.ir_valid = p.ir_valid;
-    g_pad.nc_x = p.nc_x; g_pad.nc_y = p.nc_y; g_pad.nc_c = p.nc_c; g_pad.nc_z = p.nc_z;
+    *buttons = p.buttons; acc[0] = p.acc_x; acc[1] = p.acc_y; acc[2] = p.acc_z;
+    f->ir_x = p.ir_x; f->ir_y = p.ir_y;
+    if (p.ir_valid) f->flags |= WF_IR; else f->flags &= ~WF_IR;
+    *nx = p.nc_x; *ny = p.nc_y; *nc = p.nc_c; *nz = p.nc_z;
+    if (p.nc_x || p.nc_y || p.nc_c || p.nc_z) *nunchuk = 1;   /* a mod using the stick plugs a Nunchuk in */
 }
 /* GPU thread, after a frame was presented */
 void mod_present(unsigned long long frame, int w, int h) {

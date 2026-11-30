@@ -20,13 +20,14 @@
 typedef int (*MssHook)(CPU *c, void *user);
 typedef void (*MssFrameFn)(void *user);
 
-/* the emulated Wii Remote as the game will read it this tick; input callbacks may change it */
+/* player 1's Wii Remote as the game will read it this tick (built from their bindings, motions and the
+ * pointer; not for a real Wii Remote); input callbacks may change it */
 typedef struct MssPad {
     u16 buttons;              /* WPAD_BUTTON_* bits (A 0x0800, B 0x0400, 1 0x0200, 2 0x0100, + 0x0010, ...) */
     float acc_x, acc_y, acc_z;   /* accelerometer, g */
     float ir_x, ir_y;         /* pointer, -1..1 */
     int ir_valid;
-    float nc_x, nc_y;         /* Nunchuk stick (RT_NUNCHUK) */
+    float nc_x, nc_y;         /* Nunchuk stick, -1..1 (+y down) */
     int nc_c, nc_z;
 } MssPad;
 typedef void (*MssInputFn)(MssPad *pad, void *user);

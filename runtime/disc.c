@@ -6,7 +6,9 @@
 #include "runtime.h"
 #include "platform.h"
 
-typedef struct { u64 off, size; char *path; intptr_t fd; } Region;   /* fd: opened on first read, kept */
+/* fd: opened on first read, kept; ov: an overlay (part of a file patched in, Riivolution offset=), which
+ * wins over the file it lies in; path NULL: zeros (a file made longer by an overlay past its end) */
+typedef struct { u64 off, size; char *path; intptr_t fd; int ov; } Region;
 static Region *regions;
 static int nregions, cap;
 static u8 *fst;
@@ -17,7 +19,11 @@ static void add(u64 off, u64 size, const char *path) {
         cap = cap ? cap * 2 : 1024;
         regions = realloc(regions, cap * sizeof *regions);
     }
-    regions[nregions++] = (Region){off, size, strdup(path), -1};
+    regions[nregions++] = (Region){off, size, path ? strdup(path) : NULL, -1, 0};
+}
+static void add_ov(u64 off, u64 size, const char *path) {
+    add(off, size, path);
+    regions[nregions - 1].ov = 1;
 }
 
 static u8 *slurp(const char *path, u32 *size) {
@@ -59,12 +65,13 @@ static u32 walk(const char *root, const char *dir, u32 i, u32 end, const char *s
  * written out again; replaced and added files live past the end of the disc (from 4 GB up), where the
  * drive reads them from the patch's files on this PC. */
 
-typedef struct { char *name; int dir; u64 off, size; char *host; int *kids, nk; } Node;
+typedef struct { u64 at, len; char *host; } Overlay;   /* `len` bytes of `host` at `at` in the file */
+typedef struct { char *name; int dir; u64 off, size, base; char *host; int *kids, nk; Overlay *ov; int nov; } Node;   /* base: bytes of host */
 static Node *nodes;
 static int nnodes;
 static int node_new(const char *name, int dir) {
     nodes = realloc(nodes, (nnodes + 1) * sizeof *nodes);
-    nodes[nnodes] = (Node){strdup(name), dir, 0, 0, NULL, NULL, 0};
+    nodes[nnodes] = (Node){strdup(name), dir, 0, 0, 0, NULL, NULL, 0, NULL, 0};
     return nnodes++;
 }
 static void node_add(int parent, int kid) {
@@ -86,7 +93,7 @@ static u32 tree_read(const char *root, const char *dir, int parent, u32 i, u32 e
             char host[1200];
             snprintf(host, sizeof host, "%s/files%s", root, path);
             nodes[k].off = (u64)BE(e + 4) << 2;
-            nodes[k].size = BE(e + 8);
+            nodes[k].size = nodes[k].base = BE(e + 8);
             nodes[k].host = strdup(host);
             i++;
         }
@@ -104,20 +111,34 @@ static u64 virt = 0x100000000ull;   /* where the next replaced / added file goes
 static void node_replace(int k, const char *host, u64 size) {
     free(nodes[k].host);
     nodes[k].host = strdup(host);
-    nodes[k].size = size;
+    nodes[k].size = nodes[k].base = size;
     nodes[k].off = virt;
+    nodes[k].nov = 0;   /* a whole new file: earlier partial patches are gone */
     virt = (virt + size + 0x7FFF) & ~0x7FFFull;
 }
-static void tree_patch(const char *disc, const char *host, int create) {
+/* part of a file: `len` bytes of host at `at` (offset=); a file that grows moves past the end of the disc */
+static void node_overlay(int k, const char *host, u64 at, u64 len) {
+    Node *n = &nodes[k];
+    n->ov = realloc(n->ov, (n->nov + 1) * sizeof *n->ov);
+    n->ov[n->nov++] = (Overlay){at, len, strdup(host)};
+    if (at + len > n->size) {
+        n->size = at + len;
+        n->off = virt;
+        virt = (virt + n->size + 0x7FFF) & ~0x7FFFull;
+    }
+}
+static void tree_patch(const char *disc, const char *host, int create, long long offset, u64 length) {
     FILE *f = fopen(host, "rb");
     if (!f) { fprintf(stderr, "riivolution: %s: not found (skipped)\n", host); return; }
     fseek(f, 0, SEEK_END);
     u64 size = (u64)ftell(f);
     fclose(f);
+    if (offset >= 0 && length && length < size) size = length;   /* offset=: only `length` bytes of it */
+#define PATCH(k) (offset >= 0 ? node_overlay(k, host, (u64)offset, size) : node_replace(k, host, size))
     if (disc[0] != '/') {   /* a file name: wherever it is on the disc */
         int any = 0;
         for (int k = 0; k < nnodes; k++)
-            if (!nodes[k].dir && !strcasecmp(nodes[k].name, disc)) { node_replace(k, host, size); any = 1; }
+            if (!nodes[k].dir && !strcasecmp(nodes[k].name, disc)) { PATCH(k); any = 1; }
         if (!any) fprintf(stderr, "riivolution: no file called %s on the disc (skipped)\n", disc);
         return;
     }
@@ -129,13 +150,14 @@ static void tree_patch(const char *disc, const char *host, int create) {
         if (!len) { if (!slash) break; s = slash + 1; continue; }
         int k = kid_named(at, s, len);
         if (!slash) {   /* the file itself */
-            if (k >= 0 && !nodes[k].dir) node_replace(k, host, size);
+            if (k >= 0 && !nodes[k].dir) PATCH(k);
             else if (k < 0 && create) {
                 char name[256];
                 snprintf(name, sizeof name, "%.*s", (int)len, s);
                 k = node_new(name, 0);
                 node_add(at, k);
-                node_replace(k, host, size);
+                node_replace(k, host, offset > 0 ? 0 : size);   /* a new file: from the patch (zeros before an offset) */
+                if (offset > 0) node_overlay(k, host, (u64)offset, size);
             } else fprintf(stderr, "riivolution: %s isn't on the disc (skipped; the patch doesn't create it)\n", disc);
             return;
         }
@@ -150,6 +172,7 @@ static void tree_patch(const char *disc, const char *host, int create) {
         at = k;
         s = slash + 1;
     }
+#undef PATCH
 }
 /* the tree as an FST (preorder), and the drive's map of files */
 static u8 *out;
@@ -173,7 +196,10 @@ static void tree_write(int k, u32 parent) {
         put32(e, str_add(nodes[k].name));
         put32(e + 4, (u32)(nodes[k].off >> 2));
         put32(e + 8, (u32)nodes[k].size);
-        add(nodes[k].off, nodes[k].size, nodes[k].host);
+        Node *n = &nodes[k];
+        for (int i = 0; i < n->nov; i++) add_ov(n->off + n->ov[i].at, n->ov[i].len, n->ov[i].host);   /* (found first) */
+        if (n->base) add(n->off, n->base < n->size ? n->base : n->size, n->host);
+        if (n->size > n->base) add(n->off + n->base, n->size - n->base, NULL);   /* grown: zeros under the overlays */
         return;
     }
     for (int i = 0; i < nodes[k].nk; i++) tree_write(nodes[k].kids[i], me);
@@ -185,7 +211,9 @@ static void fst_with_patches(const char *root) {
     tree_read(root, "", 0, 1, n, (const char *)fst + 12 * n);
     const char *disc, *host;
     int create, files = 0;
-    for (int i = 0; riivo_file(i, &disc, &host, &create); i++, files++) tree_patch(disc, host, create);
+    long long offset;
+    unsigned long long length;
+    for (int i = 0; riivo_file(i, &disc, &host, &create, &offset, &length); i++, files++) tree_patch(disc, host, create, offset, length);
     out_cap = tree_count(0);
     out = calloc(out_cap, 12);
     tree_write(0, 0);
@@ -224,6 +252,32 @@ int disc_init(const char *root) {
     return 1;
 }
 
+/* testing: RT_DISCDUMP=<part of a file's path>|<start>|<length>|<out file> saves that part of the file as
+ * the drive reads it (Riivolution patches included) */
+void disc_debug_dump(void) {
+    const char *e = ENV("RT_DISCDUMP");
+    if (!e) return;
+    char name[300], outp[600];
+    unsigned long long start, len;
+    if (sscanf(e, "%299[^|]|%llx|%llx|%599[^\n]", name, &start, &len, outp) != 4 || len > 0x100000) return;
+    for (int i = 0; i < nregions; i++) {
+        if (regions[i].ov || !regions[i].path || !strstr(regions[i].path, name)) continue;
+        u64 base = regions[i].off;
+        for (int k = 0; k < nregions; k++)   /* a file made longer has moved: its first piece is where it starts */
+            if (k != i && regions[k].path == NULL && regions[k].off == regions[i].off + regions[i].size) base = regions[i].off;
+        u32 scratch = 0x81000000u;
+        u8 *keep = malloc(len);
+        memcpy(keep, MEM + scratch, len);
+        u32 got = disc_read(base + start, scratch, (u32)len);
+        FILE *f = fopen(outp, "wb");
+        if (f) { fwrite(MEM + scratch, 1, got, f); fclose(f); }
+        memcpy(MEM + scratch, keep, len);
+        free(keep);
+        fprintf(stderr, "disc: dumped %u bytes of %s at +%llx\n", got, regions[i].path, start);
+        return;
+    }
+}
+
 /* place the FST at the top of MEM1 as the apploader does; returns its guest address */
 u32 disc_load_fst(void) {
     u32 at = (0x81800000u - fst_size) & ~31u;
@@ -249,13 +303,20 @@ u32 disc_read(u64 off, u32 dst, u32 len) {
         u64 o = off + done;
         Region *r = NULL;
         for (int i = 0; i < nregions; i++)
-            if (regions[i].off <= o && o < regions[i].off + regions[i].size) { r = &regions[i]; break; }
+            if (regions[i].off <= o && o < regions[i].off + regions[i].size && (!r || regions[i].ov)) {
+                r = &regions[i];
+                if (r->ov) break;
+            }
         if (!r) {
             fprintf(stderr, "disc: read outside any file at %llx\n", (unsigned long long)o);
             memset(MEM + dst + done, 0, len - done);
             return done;
         }
         u32 n = (u32)((r->off + r->size - o) < (len - done) ? (r->off + r->size - o) : (len - done));
+        if (!r->ov)   /* up to the next overlay in this stretch */
+            for (int i = 0; i < nregions; i++)
+                if (regions[i].ov && regions[i].off > o && regions[i].off < o + n) n = (u32)(regions[i].off - o);
+        if (!r->path) { memset(MEM + dst + done, 0, n); done += n; continue; }
         if (r->fd < 0 && (r->fd = plat_open_ro(r->path)) < 0) {
             fprintf(stderr, "disc: cannot open %s\n", r->path);
             return done;

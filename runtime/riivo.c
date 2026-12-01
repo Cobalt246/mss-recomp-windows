@@ -4,7 +4,10 @@
  * applies the options chosen on its Riivolution tab and writes the result as a plain list, which the
  * game gets in RT_RIIVOLUTION. One patch per line, fields separated by '|':
  *
- *   file|<disc path>|<file on this PC>|<create 0/1>   replace a disc file (or add it, with create); a disc
+ *   file|<disc path>|<file on this PC>|<create 0/1>[|<offset>|<length>]
+ *                                                     replace a disc file (or add it, with create); with an
+ *                                                     offset, write the file's bytes (or `length` of them) into
+ *                                                     the disc file there instead (the rest stays); a disc
  *                                                     path without a leading '/' is a file name, replaced
  *                                                     wherever it is on the disc
  *   memory|<address>|<bytes, hex>|<original, hex or ->   write bytes when the game loads (only if the original
@@ -25,7 +28,7 @@
 #include "runtime.h"
 #include "platform.h"
 
-typedef struct { char kind, *a, *b, *c, *d; } Line;
+typedef struct { char kind, *a, *b, *c, *d, *e; } Line;
 static Line *lines;
 static int nlines, loaded;
 
@@ -52,7 +55,7 @@ static void load(void) {
         Line l = {0};
         l.kind = !strcmp(k, "file") ? 'f' : !strcmp(k, "memory") ? 'm' : !strcmp(k, "search") ? 's' : !strcmp(k, "save") ? 'v' : 0;
         if (!l.kind) continue;
-        l.a = field(&s); l.b = field(&s); l.c = field(&s); l.d = field(&s);
+        l.a = field(&s); l.b = field(&s); l.c = field(&s); l.d = field(&s); l.e = field(&s);
         lines = realloc(lines, (nlines + 1) * sizeof *lines);
         lines[nlines++] = l;
     }
@@ -62,12 +65,18 @@ static void load(void) {
 
 int riivo_active(void) { load(); return nlines > 0; }
 
-/* the file patches, in order: kind 'f' lines (disc path, host path, create) */
-int riivo_file(int i, const char **disc, const char **host, int *create) {
+/* the file patches, in order: kind 'f' lines (disc path, host path, create; offset: -1 for the whole file,
+ * else where in the disc file the host file's bytes go, and how many: length, 0 for all of it) */
+int riivo_file(int i, const char **disc, const char **host, int *create, long long *offset, unsigned long long *length) {
     load();
     for (int k = 0, n = 0; k < nlines; k++) {
         if (lines[k].kind != 'f') continue;
-        if (n++ == i) { *disc = lines[k].a; *host = lines[k].b; *create = lines[k].c[0] == '1'; return 1; }
+        if (n++ == i) {
+            *disc = lines[k].a; *host = lines[k].b; *create = lines[k].c[0] == '1';
+            *offset = lines[k].d[0] ? (long long)strtoull(lines[k].d, NULL, 0) : -1;
+            *length = lines[k].e[0] ? strtoull(lines[k].e, NULL, 0) : 0;
+            return 1;
+        }
     }
     return 0;
 }

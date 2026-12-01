@@ -128,9 +128,10 @@ Riivolution mods work too. Press **Open Riivolution folder** on the **Riivolutio
 XML into the `riivolution` folder, and its other folders next to that. The tab lists each patch's options. Pick what you want and press **Play with patches** (**Play**
 still starts the game without them).
 
-Replaced and added files, memory patches and a separate save all work. Patches that change the game's
+Replaced and added files (including ones that only overwrite part of a file with `offset=`), memory patches and a separate save all work. Patches that change the game's
 instructions need **Rebuild with codes** once, the same as Gecko codes, and the launcher asks when that
-happens. Patches that write into part of a file (`offset=` on a `<file>`) aren't supported yet.
+happens. Mods that load a large block of new code into memory and jump into it don't work yet, because the recompiled
+game can only run code it was built with.
 
 ## Texture packs
 

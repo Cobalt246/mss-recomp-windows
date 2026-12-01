@@ -23,6 +23,8 @@ void hle_init(const char *disc_root) {
         mw32(0x80003110u, at);
     }
     riivo_memory();   /* Riivolution memory patches, on the loaded game */
+    void disc_debug_dump(void);
+    disc_debug_dump();
 }
 
 void guest_call(CPU *c, u32 fn, u32 a0, u32 a1) {

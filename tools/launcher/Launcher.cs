@@ -1035,6 +1035,7 @@ class Launcher : Form {
     // game, so a build folder keeps everything with it
     string SdRoot {
         get {
+            if (Environment.GetEnvironmentVariable("MSS_DATA") != null) return Path.Combine(data, "sd");   // testing: all in MSS_DATA
             string sd = Path.Combine(dir, "sd"), old = Path.Combine(data, "sd");
             if (!Directory.Exists(sd) && Directory.Exists(old)) {   // where it used to be: move it here
                 try { Directory.Move(old, sd); } catch (Exception) { }
@@ -1164,8 +1165,9 @@ class Launcher : Form {
             bool create = A("create").Equals("true", StringComparison.OrdinalIgnoreCase);
             switch (e.Name) {
             case "file":
-                if (A("offset").Length > 0) { problem = "patches that write into part of a file (offset=) aren't supported yet"; break; }
-                lines.Add("file|" + A("disc") + "|" + SdPath(root, A("external")) + "|" + (create ? "1" : "0"));
+                // offset=: the file's bytes (length= of them) go into the disc file there; the rest of it stays
+                lines.Add("file|" + A("disc") + "|" + SdPath(root, A("external")) + "|" + (create ? "1" : "0") +
+                          (A("offset").Length > 0 ? "|" + A("offset") + "|" + A("length") : ""));
                 break;
             case "folder": {
                 string ext = SdPath(root, A("external")), disc = A("disc");

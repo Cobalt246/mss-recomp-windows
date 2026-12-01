@@ -737,7 +737,11 @@ class Launcher : Form {
         netPlayers.SelectedIndex = int.TryParse(Opt("netplayers", "2"), out np) && np >= 2 && np <= 4 ? np - 2 : 0;
         var host = new Button { Text = "Host", AutoSize = true };
         host.Click += (s, e) => StartNet(true);
-        hr.Controls.AddRange(new Control[] { new Label { Text = "UDP port", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, hostPort, netPlayers, host });
+        var hostCodes = new Button { Text = "Host with Gecko Codes", AutoSize = true };
+        hostCodes.Click += (s, e) => StartNet(true, true);
+        new ToolTip().SetToolTip(hostCodes, "Hosts with the codes ticked on your Cheats tab. Everyone who joins needs exactly the same " +
+                                            "codes ticked (and built in, if they need it); anyone else is turned away and told why.");
+        hr.Controls.AddRange(new Control[] { new Label { Text = "UDP port", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, hostPort, netPlayers, host, hostCodes });
         var addrs = new Label { AutoSize = true, MaximumSize = new Size(680, 0), Text =
             "Tell the others your address and the port: " + LocalAddresses() + " on your network. Over the internet they need " +
             "your public address (search \"what is my IP\") and your router must forward the UDP port to this PC; or use a " +
@@ -788,7 +792,7 @@ class Launcher : Form {
         return l;
     }
 
-    void StartNet(bool hosting) {
+    void StartNet(bool hosting, bool codes = false) {
         if (waiting != null && !waiting.HasExited) { netStatus.Text = "A session is already being set up: Cancel it first."; return; }
         if (!CheckBinds(0)) return;   /* in netplay only Player 1 plays on this PC */
         var old = BackgroundSessions();
@@ -802,6 +806,7 @@ class Launcher : Form {
             int port;
             if (!int.TryParse(hostPort.Text.Trim(), out port) || port < 1 || port > 65535) { netStatus.Text = "The port must be a number from 1 to 65535."; return; }
             env["RT_NET_HOST"] = port.ToString();
+            if (codes) env["RT_NET_GECKO"] = "1";
             env["RT_NET_PLAYERS"] = (netPlayers.SelectedIndex + 2).ToString();
             if (netDelay.SelectedIndex > 0) env["RT_NET_DELAY"] = netDelay.SelectedIndex.ToString();
         } else {
@@ -813,8 +818,11 @@ class Launcher : Form {
         options["netplayers"] = (netPlayers.SelectedIndex + 2).ToString();
         options["netjoin"] = joinAddr.Text.Trim();
         options["netdelay"] = netDelay.SelectedIndex.ToString();
+        if (codes && !CheckEnabledCodes()) return;   /* not built in: offers the rebuild */
         netStatus.Text = hosting ? "Waiting for players to join..." : "Connecting...";
-        Play(env);
+        /* the codes build when there is one: a host with codes needs it, and a player who joins one does too
+         * (with no codes running it plays exactly like the normal game) */
+        Play(env, (codes || !hosting) && File.Exists(GeckoGame) ? GeckoGame : Game);
     }
 
     static void OpenFolder(string f) { Directory.CreateDirectory(f); Process.Start("explorer.exe", "\"" + f + "\""); }

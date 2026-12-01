@@ -12,6 +12,13 @@ In the launcher's **Netplay** tab:
   internet it's your public address, and your router has to forward that UDP port to your PC (or use a
   virtual LAN like Tailscale or ZeroTier and give its address).
 - **Join:** enter `address:port` and press **Join**.
+- **Gecko codes:** host with **Host with Gecko Codes** (`RT_NET_GECKO=1`). Each joining game sends a
+  fingerprint of the codes ticked on its Cheats tab (the same set in any order gives the same
+  fingerprint) and whether its copy has every code it needs built in. The host turns away anyone whose
+  fingerprint differs ("mismatching Gecko codes") or whose copy needs **Rebuild with codes**, and tells
+  them so. Codes then run on every machine at the same retrace, like the game itself. With the plain
+  **Host** the codes are off everywhere. The launcher starts the codes build (`mss-gecko.exe`) to host
+  with codes and to join, when there is one.
 
 The game starts on every machine once everybody has joined. Player 1 is the host, the others are
 players 2-4 in the order they joined; in the game they are remotes 2-4 (e.g. "Press A to participate").

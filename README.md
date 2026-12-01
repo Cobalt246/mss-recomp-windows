@@ -87,7 +87,11 @@ four players.
 - The host's save is used for the session. Nobody's own save is changed. If the host has **Unlock
   everything** on, everyone gets the unlocked save.
 - If someone's PC is slow to start the game, the others wait up to a minute for them.
-- Cheats and mods are switched off during netplay, so the games stay in sync.
+- To play with Gecko codes, the host presses **Host with Gecko Codes** instead of **Host**. Everyone
+  who joins needs exactly the same codes ticked on their Cheats tab, and built in if any of them need it
+  (**Rebuild with codes**). Anyone whose codes don't match is turned away and told why. With the normal
+  **Host**, codes are off for everyone.
+- Mods are switched off during netplay, so the games stay in sync.
 
 More detail is in [docs/NETPLAY.md](docs/NETPLAY.md).
 

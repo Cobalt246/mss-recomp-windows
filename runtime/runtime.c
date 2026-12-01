@@ -634,6 +634,8 @@ int main(int argc, char **argv) {
         argc = 3;
         argv = def_argv;
     }
+    mem_init();
+    load_dol(argv[1]);
     net_init(argv[1]);   /* netplay (RT_NET_HOST / RT_NET_JOIN): the session is set up before the game boots */
 #ifdef _WIN32
     SetUnhandledExceptionFilter(on_crash);
@@ -647,8 +649,6 @@ int main(int argc, char **argv) {
 #endif
     signal(SIGTERM, on_quit_signal);
     signal(SIGINT, on_quit_signal);
-    mem_init();
-    load_dol(argv[1]);
     lowmem_init("RMBE01");
     hle_init(argc > 2 ? argv[2] : NULL);
     g_deterministic = ENV("RT_DETERMINISTIC") != NULL;

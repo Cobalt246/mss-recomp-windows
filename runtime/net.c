@@ -45,7 +45,7 @@ typedef int SOCKET;
 #define CLOSESOCK close
 #endif
 
-#define NET_VERSION 2   /* 2: WiiFrames carry the control mode, raw IR points and Nunchuk motion */
+#define NET_VERSION 3   /* 2: WiiFrames carry the control mode, raw IR points and Nunchuk motion; 3: Gecko codes */
 #define MAGIC 0x4E53534Du   /* "MSSN" */
 #define MAXP 4
 #define RING 512            /* retraces of frames kept per player */
@@ -57,9 +57,9 @@ enum { T_HELLO = 1, T_WELCOME, T_REJECT, T_FILE, T_FILEACK, T_START, T_READY, T_
 
 #pragma pack(push, 1)
 typedef struct { u32 magic; u8 type, from; u16 len; } Hdr;
-typedef struct { Hdr h; u32 version; u64 source, game; } Hello;
-typedef struct { Hdr h; u8 slot, players; u64 source, game; } Welcome;
-typedef struct { Hdr h; char why[120]; } Reject;
+typedef struct { Hdr h; u32 version; u64 source, game, codes; u8 codes_ready; } Hello;   /* codes: gecko_fingerprint() */
+typedef struct { Hdr h; u8 slot, players, gecko; u64 source, game; } Welcome;           /* gecko: codes on this session */
+typedef struct { Hdr h; char why[300]; } Reject;
 typedef struct { Hdr h; u16 file, nfiles; u32 size, offset; u16 n; char path[96]; u8 data[1024]; } FileChunk;
 typedef struct { Hdr h; u16 file; u32 offset; } FileAck;
 typedef struct { Hdr h; u8 players, delay, aspect43, pad_; } Start;
@@ -69,7 +69,7 @@ typedef struct { Hdr h; u32 have[MAXP]; u32 hash_tick; u64 hash; u32 waiting; } 
 typedef struct { u8 slot, count; u32 first; } Block;                            /* then count WiiFrames */
 #pragma pack(pop)
 
-static int active, me, players, delay;
+static int active, me, players, delay, gecko_on;
 static SOCKET sock = INVALID_SOCKET;
 static struct sockaddr_in addr_of[MAXP];   /* host: each client; client: [0] = the host */
 static int known[MAXP];
@@ -84,6 +84,9 @@ static u64 my_last_hash; static u32 my_last_hash_tick;
 
 static int logon(void) { return ENV("RT_NETLOG") != NULL; }
 int net_active(void) { return active; }
+/* Gecko codes in this session: hosted with "Host with Gecko Codes", every player has the same codes */
+int net_gecko(void) { return active && gecko_on; }
+u64 gecko_fingerprint(int *ready);
 int net_local_channel(void) { return active ? me : 0; }
 
 static long long mono_ns(void) {
@@ -416,7 +419,16 @@ static void host_session(int port) {
     if (players > MAXP) players = MAXP;
     me = 0;
     known[0] = 1;
-    fprintf(stderr, "netplay: hosting on UDP port %d, waiting for %d player%s\n", port, players - 1, players > 2 ? "s" : "");
+    int codes_ready = 1;
+    u64 codes = 0;
+    gecko_on = ENV("RT_NET_GECKO") && !strcmp(ENV("RT_NET_GECKO"), "1");   /* the launcher's "Host with Gecko Codes" */
+    if (gecko_on) {
+        codes = gecko_fingerprint(&codes_ready);
+        if (!codes_ready) fatal("some of your Gecko codes change the game's instructions and aren't built in yet: press "
+                                "\"Rebuild with codes\" on the launcher's Cheats tab, then host again.");
+    }
+    fprintf(stderr, "netplay: hosting on UDP port %d, waiting for %d player%s%s\n", port, players - 1, players > 2 ? "s" : "",
+            gecko_on ? (codes ? ", with Gecko codes" : ", with Gecko codes (none ticked)") : "");
     const char *nand = getenv("RT_NAND");
     char nd[700];
     if (nand) snprintf(nd, sizeof nd, "%s", nand); else snprintf(nd, sizeof nd, "%s/nand", plat_data_dir());
@@ -449,6 +461,13 @@ static void host_session(int port) {
                         snprintf(r.why, sizeof r.why, "The host has a different version of the game's runtime. Both players need the same version.");
                     else if (he->game != game)
                         snprintf(r.why, sizeof r.why, "The host's game files are different (both need the USA disc, RMBE01).");
+                    else if (gecko_on && he->codes != codes)
+                        snprintf(r.why, sizeof r.why, "The host is playing with Gecko codes, and yours don't match: you have "
+                                 "mismatching Gecko codes. Tick exactly the same codes as the host on the launcher's Cheats tab "
+                                 "(the same lines, with nothing extra), then join again.");
+                    else if (gecko_on && !he->codes_ready)
+                        snprintf(r.why, sizeof r.why, "The host is playing with Gecko codes, and some of yours aren't built into "
+                                 "your copy yet: press \"Rebuild with codes\" on the launcher's Cheats tab, then join again.");
                     else if (joined >= players)
                         snprintf(r.why, sizeof r.why, "The session is full.");
                     if (r.why[0]) {
@@ -467,7 +486,7 @@ static void host_session(int port) {
                 }
                 Welcome w;
                 memset(&w, 0, sizeof w);
-                w.slot = (u8)slot; w.players = (u8)players; w.source = source_hash(); w.game = game;
+                w.slot = (u8)slot; w.players = (u8)players; w.source = source_hash(); w.game = game; w.gecko = (u8)gecko_on;
                 send_to(&from, &w, sizeof w, T_WELCOME);
             } else if (slot > 0 && h->type == T_FILEACK) {
                 FileAck *a = (FileAck *)buf;
@@ -546,12 +565,15 @@ static void join_session(const char *hostport) {
     long long last = 0, began = mono_ns();
     static u8 have_chunk[64][256];
     int total_files = -1;
+    int codes_ready;
+    u64 codes = gecko_fingerprint(&codes_ready);   /* the codes ticked here, for a host with codes to compare */
     for (;;) {
         long long t = mono_ns();
         if (!welcomed && t - last > 250000000ll) {
             Hello he;
             memset(&he, 0, sizeof he);
             he.version = NET_VERSION; he.source = source_hash(); he.game = game;
+            he.codes = codes; he.codes_ready = (u8)codes_ready;
             me = 0xFF;
             send_to(&addr_of[0], &he, sizeof he, T_HELLO);
             last = t;
@@ -567,9 +589,9 @@ static void join_session(const char *hostport) {
         if (h->type == T_REJECT) fatal(((Reject *)buf)->why);
         if (h->type == T_WELCOME && !welcomed) {
             Welcome *w = (Welcome *)buf;
-            me = w->slot; players = w->players;
+            me = w->slot; players = w->players; gecko_on = w->gecko;
             welcomed = 1;
-            fprintf(stderr, "netplay: joined as player %d of %d\n", me + 1, players);
+            fprintf(stderr, "netplay: joined as player %d of %d%s\n", me + 1, players, gecko_on ? ", with Gecko codes" : "");
         } else if (h->type == T_FILE && welcomed) {
             FileChunk *c = (FileChunk *)buf;
             if (c->file < 64 && c->nfiles <= 64 && c->offset / 1024 < 256 && c->size <= 256 * 1024) {

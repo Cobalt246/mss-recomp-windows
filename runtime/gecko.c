@@ -356,6 +356,37 @@ static int needs_rebuild(Code *c) {
     return 0;
 }
 
+/* netplay: which codes this machine has ticked, and whether this build can run them all (none needs a
+ * rebuild). The fingerprint is the same for the same set of codes in any order (FNV-1a over each code's
+ * words, summed); 0 for none. Runs each code once against a copy of memory (the game must be loaded),
+ * then puts everything back. */
+u64 gecko_fingerprint(int *ready) {
+    if (!loaded) load(0);
+    u64 sum = 0;
+    *ready = 1;
+    if (!ncodes) return 0;
+    static u8 *saved;
+    if (!saved) saved = malloc(0x01800000u);
+    if (saved) memcpy(saved, MEM + 0x80000000u, 0x01800000u);
+    for (int i = 0; i < ncodes; i++) {
+        Code *c = &codes[i];
+        u64 h = 1469598103934665603ull;
+        for (int k = 0; k < c->n; k++)
+            for (int b = 24; b >= 0; b -= 8) h = (h ^ ((c->w[k] >> b) & 0xFF)) * 1099511628211ull;
+        sum += h;
+        if (saved) {
+            run(c, 1);
+            if (needs_rebuild(c)) *ready = 0;
+        }
+        c->ntw = 0; c->missing = 0; c->warned = 0; c->asm_ = 0;   /* as if it never ran */
+        memset(c->cc, 0, (size_t)(c->n / 2 + 1) * 2);
+    }
+    if (saved) memcpy(MEM + 0x80000000u, saved, 0x01800000u);
+    memset(gr, 0, sizeof gr);
+    memset(blk, 0, sizeof blk);
+    return sum ? sum : 1;
+}
+
 /* every retrace */
 void gecko_tick(void) {
     static long dump_at = -2;   /* debugging: RT_MEMDUMP=<frame>:<file> writes MEM1 to a file at that frame */
@@ -366,7 +397,9 @@ void gecko_tick(void) {
         if (f) { fwrite(MEM + 0x80000000u, 1, 0x01800000u, f); fclose(f); }
         dump_at = -1;
     }
-    if (net_active()) return;   /* codes change the game: on one machine only, the players would desync */
+    /* netplay: only in a session hosted with codes, where every player has the same ones (net.c checks);
+     * codes on one machine only would make the games go out of sync */
+    if (net_active() && !net_gecko()) return;
     if (!loaded) load(0);
     for (int i = 0; i < ncodes; i++) {
         Code *c = &codes[i];

@@ -60,6 +60,7 @@ void wiimote_hid_set(int idx, int rumble, int player);   /* motor and player LED
 /* net.c: netplay (lockstep on WiiFrames) */
 int net_init(const char *dol_path);  /* RT_NET_HOST / RT_NET_JOIN: set up the session before boot; 0 = offline */
 int net_active(void);
+int net_gecko(void);                 /* this session has Gecko codes on (net.c) */
 int net_local_channel(void);         /* the local player's remote (0 offline) */
 void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every channel's frame for this retrace */
 /* mod.c: mods' input callbacks on player 1's remote (wpad.c) */

@@ -764,7 +764,14 @@ class Launcher : Form {
         netStatus = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 16, 3, 3), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
         netCancel = new Button { Text = "Cancel", AutoSize = true, Visible = false };
         netCancel.Click += (s, e) => { try { if (waiting != null && !waiting.HasExited) waiting.Kill(); } catch (Exception) { } };
-        p.Controls.AddRange(new Control[] { intro, hostBox, joinBox, dr, netStatus, netCancel });
+        // frame interpolation can't smooth netplay (the game runs in its deterministic mode there) and would
+        // only cost time on the game's thread, so it is left off for netplay games
+        var interpWarn = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 12, 3, 3), ForeColor = Color.DarkOrange,
+                                     Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                                     Text = "120 FPS Interpolation is on (Game tab). It doesn't work in netplay, so netplay games run without it.",
+                                     Visible = interp.Checked };
+        interp.CheckedChanged += (s, e) => interpWarn.Visible = interp.Checked;
+        p.Controls.AddRange(new Control[] { intro, interpWarn, hostBox, joinBox, dr, netStatus, netCancel });
         page.Controls.Add(p);
         return page;
     }
@@ -1081,7 +1088,7 @@ class Launcher : Form {
         var psi = new ProcessStartInfo(exe ?? Game) { UseShellExecute = false, WorkingDirectory = dir };
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
-        if (interp.Checked) psi.EnvironmentVariables["RT_INTERP"] = "1";
+        if (interp.Checked && net == null) psi.EnvironmentVariables["RT_INTERP"] = "1";   // netplay: off (see the Netplay tab)
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";

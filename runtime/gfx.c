@@ -1041,8 +1041,15 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
     /* append vertices */
     ring_room(n, n * 3);
     u32 base = nbv;
-    g_texrows = 0;   /* the texture matrices this draw uses: the defaults for its texgens, plus per-vertex ones (fill) */
+    /* the texture matrices this draw uses on texture coordinates (a sprite-sheet step must not be
+     * blended): the defaults of those texgens, plus per-vertex ones (fill). Texgens fed by positions or
+     * normals (reflections, projected shadows, environment maps) follow the camera and are blended. */
+    g_texrows = 0;
+    g_texrows_gens = 0;
     for (int t = 0; t < ntg; t++) {
+        u32 tg = g_gpu.xfreg[0x40 + t];
+        if (((tg >> 4) & 7) != 0 || ((tg >> 7) & 31) < 5) continue;   /* not a regular texgen on texcoords */
+        g_texrows_gens |= (u8)(1 << t);
         u32 m = t < 4 ? (g_gpu.cp[0x30] >> (6 + 6 * t)) & 63 : (g_gpu.cp[0x40] >> (6 * (t - 4))) & 63;
         g_texrows |= 7ull << m;
     }

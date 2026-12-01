@@ -130,8 +130,9 @@ still starts the game without them).
 
 Replaced and added files (including ones that only overwrite part of a file with `offset=`), memory patches and a separate save all work. Patches that change the game's
 instructions need **Rebuild with codes** once, the same as Gecko codes, and the launcher asks when that
-happens. Mods that load a large block of new code into memory and jump into it don't work yet, because the recompiled
-game can only run code it was built with.
+happens. That includes mods that bring their own code (a big memory patch the game is patched to jump
+into): the rebuild compiles that code in too. Mods that load their code from a file while the game runs
+can't work, because the recompiled game can only run code it was built with.
 
 ## Texture packs
 

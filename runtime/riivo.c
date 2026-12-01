@@ -19,7 +19,9 @@
  *
  * Files are served through the disc's file table (disc.c rebuilds it): a replaced or added file gets its
  * own place past the end of the disc. Memory patches into the game's instructions only work in the
- * codes build (mss-gecko.exe; tools/gecko_patches.py compiles them in, as for Gecko codes). */
+ * codes build (mss-gecko.exe; tools/gecko_patches.py compiles them in, as for Gecko codes), and so does a
+ * mod's own code: a memory patch outside the game's code that the patched instructions jump into is
+ * compiled in as well (ppcrecomp.py mod_code; g_modcode says which, with a hash of its bytes). */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,9 +49,18 @@ static void load(void) {
     if (!path) return;
     FILE *f = fopen(path, "r");
     if (!f) { fprintf(stderr, "riivolution: can't read %s\n", path); return; }
-    char buf[2048];
-    while (fgets(buf, sizeof buf, f)) {
-        buf[strcspn(buf, "\r\n")] = 0;
+    size_t cap = 4096;
+    char *buf = malloc(cap);
+    for (;;) {   /* lines of any length (a mod's code can be a megabyte of hex) */
+        size_t n = 0;
+        int ch;
+        while ((ch = fgetc(f)) != EOF && ch != '\n') {
+            if (n + 1 >= cap) buf = realloc(buf, cap *= 2);
+            buf[n++] = (char)ch;
+        }
+        if (ch == EOF && !n) break;
+        buf[n] = 0;
+        buf[strcspn(buf, "\r")] = 0;
         if (!buf[0] || buf[0] == '#') continue;
         char *s = strdup(buf), *k = field(&s);
         Line l = {0};
@@ -59,6 +70,7 @@ static void load(void) {
         lines = realloc(lines, (nlines + 1) * sizeof *lines);
         lines[nlines++] = l;
     }
+    free(buf);
     fclose(f);
     fprintf(stderr, "riivolution: %d patch lines from %s\n", nlines, path);
 }
@@ -107,12 +119,18 @@ static void note(u32 at, int n) {
 /* the memory patches, once the game is loaded (hle_init) */
 void riivo_memory(void) {
     load();
-    static u8 v[4096], o[4096];
+    size_t max = 16;   /* bytes in the longest patch */
+    for (int k = 0; k < nlines; k++) {
+        size_t m = strlen(lines[k].a) > strlen(lines[k].b) ? strlen(lines[k].a) : strlen(lines[k].b);
+        if (strlen(lines[k].c) > m) m = strlen(lines[k].c);
+        if (m / 2 + 1 > max) max = m / 2 + 1;
+    }
+    u8 *v = malloc(max), *o = malloc(max);
     for (int k = 0; k < nlines; k++) {
         Line *l = &lines[k];
         if (l->kind == 'm') {
             u32 at = (u32)strtoul(l->a, NULL, 16) | 0x80000000u;
-            int n = hexbytes(l->b, v, sizeof v), on = l->c[0] && l->c[0] != '-' ? hexbytes(l->c, o, sizeof o) : 0;
+            int n = hexbytes(l->b, v, (int)max), on = l->c[0] && l->c[0] != '-' ? hexbytes(l->c, o, (int)max) : 0;
             if ((at & 0x3FFFFFFFu) + n > 0x01800000u) continue;
             if (on && memcmp(MEM + at, o, on)) {
                 fprintf(stderr, "riivolution: memory patch at %08X skipped (the original bytes aren't there)\n", at);
@@ -123,7 +141,7 @@ void riivo_memory(void) {
             if (rt_is_text(at)) fprintf(stderr, "riivolution: memory patch at %08X changes the game's instructions%s\n", at,
                                          ENV("RT_CODES_BUILD") ? "" : " (works in the codes build)");
         } else if (l->kind == 's') {
-            int n = hexbytes(l->a, v, sizeof v), on = hexbytes(l->b, o, sizeof o), align = atoi(l->c);
+            int n = hexbytes(l->a, v, (int)max), on = hexbytes(l->b, o, (int)max), align = atoi(l->c);
             if (align < 1) align = 1;
             if (!on || n > on) continue;
             u32 found = 0;
@@ -134,15 +152,42 @@ void riivo_memory(void) {
             memcpy(MEM + found, v, n);
         }
     }
+    free(v);
+    free(o);
 }
 
 /* `mss --check-patches <list>`: for the launcher, "rebuild" if the patches change instructions this build
  * doesn't have compiled in (the codes build), "ok" otherwise. The game must be loaded. */
 int gecko_compiled(u32 a, u32 w, u32 orig);
+extern const u32 g_nmodcode, g_modcode[][3];
+/* a mod's own code the game jumps to at t (outside the game's code): compiled in, and the same bytes? */
+static int mod_code_compiled(u32 t) {
+    for (u32 i = 0; i < g_nmodcode; i++) {
+        if (t < g_modcode[i][0] || t >= g_modcode[i][0] + g_modcode[i][1]) continue;
+        u32 h = 2166136261u;
+        for (u32 a = g_modcode[i][0]; a < g_modcode[i][0] + g_modcode[i][1]; a++) h = (h ^ MEM[a]) * 16777619u;
+        return h == g_modcode[i][2];
+    }
+    return 0;
+}
 int riivo_check_main(void) {
     riivo_memory();
-    for (int k = 0; k < ntw; k++)
-        if (!gecko_compiled(tw[k], mr32(tw[k]), tw_orig[k])) { printf("rebuild\n"); return 0; }
+    for (int k = 0; k < ntw; k++) {
+        u32 w = mr32(tw[k]);
+        if (!gecko_compiled(tw[k], w, tw_orig[k])) {
+            fprintf(stderr, "riivolution: the instruction at %08X isn't compiled in\n", tw[k]);
+            printf("rebuild\n");
+            return 0;
+        }
+        if (w >> 26 == 18) {   /* b / bl into a mod's own code */
+            u32 t = (w & 2 ? 0 : tw[k]) + (u32)(((s32)(w << 6)) >> 6 & ~3);
+            if (!rt_is_text(t) && !mod_code_compiled(t)) {
+                fprintf(stderr, "riivolution: the mod's code at %08X isn't compiled in (or has changed)\n", t);
+                printf("rebuild\n");
+                return 0;
+            }
+        }
+    }
     printf("ok\n");
     return 0;
 }

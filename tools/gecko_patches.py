@@ -57,6 +57,24 @@ def insert_id(addr, body):
     return h
 
 
+def fnv(data):
+    """FNV-1a over bytes (riivo.c checks a mod's code in memory against the one compiled in with it)"""
+    h = 2166136261
+    for b in data:
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+def branch_target(w, pc):
+    """where an unconditional b / bl goes (None for anything else)"""
+    if w >> 26 != 18:
+        return None
+    li = w & 0x03FFFFFC
+    if li & 0x02000000:
+        li -= 0x04000000
+    return (li if w & 2 else pc + li) & 0xFFFFFFFF
+
+
 def writes(words):
     """(address, bytes) of the code's writes, as far as they can be known without running the game"""
     out = []
@@ -147,6 +165,8 @@ def main():
                         lines.append(f"{wa:08X} {w:08X}  # {name}\n")
     # Riivolution memory patches into the code (the launcher's resolved list, riivo.c's format)
     riivo = sys.argv[4] if len(sys.argv) > 4 else ""
+    other = []   # memory patches outside the game's code: (address, bytes)
+    jumps = set()   # where the patched-in instructions branch to outside the game's code
     if riivo and os.path.isfile(riivo):
         seen = set()
 
@@ -163,6 +183,11 @@ def main():
                 if w != text_word(wa) and (wa, w) not in seen:
                     seen.add((wa, w))
                     lines.append(f"{wa:08X} {w:08X}  # Riivolution\n")
+                    t = branch_target(w, wa)
+                    if t is not None and text_word(t) is None:
+                        jumps.add(t)
+            if not image:
+                other.append((addr, bytes(data)))
 
         for l in open(riivo, encoding="utf-8", errors="replace"):
             f = l.rstrip("\r\n").split("|")
@@ -180,6 +205,31 @@ def main():
                             break
             except ValueError:
                 continue
+    # a patch outside the game's code that the patched-in instructions jump into is the mod's own code:
+    # "CODE ADDR LEN ID FILE" (its bytes, as memory holds them once every patch is in, go to FILE) for the
+    # recompiler; words in the other patches that point into it (function pointers) as "ENTRY ADDR"
+    code = []
+    for addr, data in other:
+        if any(addr <= t < addr + len(data) for t in jumps) and not any(a <= addr < a + len(d) for a, d in code):
+            img = bytearray(data)
+            for a2, d2 in other:   # other patches that write into it
+                lo, hi = max(a2, addr), min(a2 + len(d2), addr + len(img))
+                if lo < hi and (a2, d2) != (addr, data):
+                    img[lo - addr:hi - addr] = d2[lo - a2:hi - a2]
+            code.append((addr, bytes(img)))
+    for addr, img in code:
+        path = f"{out}.{addr:08X}.bin"
+        if not os.path.isfile(path) or open(path, "rb").read() != img:
+            with open(path, "wb") as f:
+                f.write(img)
+        lines.append(f"CODE {addr:08X} {len(img):08X} {fnv(img):08X} {path}  # Riivolution\n")
+    for addr, data in other:
+        if any(a == addr for a, _ in code):
+            continue
+        for k in range(0, len(data) - 3, 4):
+            v = struct.unpack(">I", data[k:k + 4])[0]
+            if any(a <= v < a + len(img) for a, img in code):
+                lines.append(f"ENTRY {v:08X}  # Riivolution\n")
     text_out = "".join(lines)
     if not os.path.isfile(out) or open(out).read() != text_out:
         with open(out, "w") as f:

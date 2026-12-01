@@ -1314,8 +1314,24 @@ static void replay(const RecFrame *cf, const RecFrame *pf, float t) {
     match_ops(cf, pf);
     glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
     glViewport(0, 0, EW, EH);
-    int last_c = -2, last_p = -2;
-    u64 last_rows = 0;
+    /* one blend per uniform block: every draw with the same matrices gets the same in-between ones, so
+     * passes over the same surface (a reflection drawn where the depth equals the surface's) line up.
+     * The block's partner is its first paired draw's; texture-matrix rows of all its draws are kept. */
+    static int *pu_for, pu_cap;
+    static u64 *rows_for;
+    if (pu_cap < cf->nus) {
+        pu_cap = cf->nus * 2;
+        pu_for = realloc(pu_for, (size_t)pu_cap * sizeof *pu_for);
+        rows_for = realloc(rows_for, (size_t)pu_cap * sizeof *rows_for);
+    }
+    for (int u = 0; u < cf->nus; u++) { pu_for[u] = -1; rows_for[u] = 0; }
+    for (int i = 0; i < cf->nops; i++) {
+        const Op *o = &cf->ops[i];
+        if ((o->kind != OP_TRIS && o->kind != OP_ARRAYS) || o->uidx < 0) continue;
+        rows_for[o->uidx] |= o->texrows;
+        if (pu_for[o->uidx] < 0 && partner[i] >= 0) pu_for[o->uidx] = pf->ops[partner[i]].uidx;
+    }
+    int last_c = -2;
     static Uniforms lu;
     lerped_ops = 0;
     for (int i = 0; i < cf->nops; i++) {
@@ -1326,12 +1342,12 @@ static void replay(const RecFrame *cf, const RecFrame *pf, float t) {
                 if (o->tmask >> m & 1) { glActiveTexture(GL_TEXTURE0 + m); glBindTexture(GL_TEXTURE_2D, o->tex[m]); }
             set_bp_state(o->st);
             apply_state();
-            int pu = partner[i] >= 0 ? pf->ops[partner[i]].uidx : -1;
-            if (o->uidx >= 0 && (o->uidx != last_c || pu != last_p || o->texrows != last_rows)) {
+            if (o->uidx >= 0 && o->uidx != last_c) {
                 const Uniforms *cu = &cf->us[o->uidx];
-                if (pu >= 0 && lerp_uniforms(&lu, &pf->us[pu], cu, t, o->texrows)) { upload_uniforms(&lu); lerped_ops++; }
+                int pu = pu_for[o->uidx];
+                if (pu >= 0 && lerp_uniforms(&lu, &pf->us[pu], cu, t, rows_for[o->uidx])) { upload_uniforms(&lu); lerped_ops++; }
                 else upload_uniforms(cu);
-                last_c = o->uidx; last_p = pu; last_rows = o->texrows;
+                last_c = o->uidx;
             }
             glBindVertexArray(vao);
             if (o->kind == OP_TRIS) glDrawElementsBaseVertex(GL_TRIANGLES, (GLsizei)o->n, GL_UNSIGNED_INT, (void *)((size_t)o->b * 4), (GLint)o->a);
@@ -1339,11 +1355,11 @@ static void replay(const RecFrame *cf, const RecFrame *pf, float t) {
         } else if (o->kind == OP_COPY) {
             set_bp_state(o->st);
             glDisable(GL_SCISSOR_TEST);
-            glBindTexture(GL_TEXTURE_2D, o->ctex);
+            tex_storage(o->ctex, o->tw, o->th);   /* sized as this copy made it (as the real frame does) */
             efb_convert_copy(o->ctex, o->cmd, o->sx, o->sy, o->sw, o->sh, o->tw, o->th);
             glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
             glViewport(0, 0, EW, EH);
-            last_c = last_p = -2;   /* (the copy uses its own program) */
+            last_c = -2;   /* (the copy uses its own program and uniforms) */
         } else if (o->kind == OP_CLEAR) {
             glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
             glEnable(GL_SCISSOR_TEST);

@@ -46,6 +46,7 @@ typedef struct {
     /* what we last sent */
     int rumble, leds;
     int ext_setup;            /* 0 none, 1 init sent */
+    int heard;                /* it has sent a report (a DolphinBar slot with a remote in it) */
 } Remote;
 static Remote rm[NWM];
 static int nrm, started;
@@ -65,16 +66,57 @@ static int send(Remote *r, const u8 *data, int n) {
         if (!ok) CancelIo(r->h);
         CloseHandle(ov.hEvent);
         if (ok) return 1;
-        r->use_setreport = 1;   /* some Bluetooth stacks only take reports this way */
+        /* some Bluetooth stacks only take reports this way; switch only once it works (a write to an empty
+         * DolphinBar slot also fails, and the DolphinBar itself wants WriteFile) */
+        if (HidD_SetOutputReport_ && HidD_SetOutputReport_(r->h, buf, (ULONG)len)) { r->use_setreport = 1; return 1; }
+        return 0;
     }
     return HidD_SetOutputReport_ && HidD_SetOutputReport_(r->h, buf, (ULONG)len);
 }
 
-static void write_reg(Remote *r, u32 addr, const u8 *data, int n) {   /* 0x16: write up to 16 bytes */
+static void parse(Remote *r, const u8 *d, int n);
+/* one input report within `ms` (0: none) */
+static int read_report(Remote *r, u8 *buf, DWORD ms) {
+    OVERLAPPED ov = {0};
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    DWORD got = 0;
+    BOOL ok = ReadFile(r->h, buf, (DWORD)(r->in_len > 0 && r->in_len <= 64 ? r->in_len : 22), &got, &ov);
+    if (!ok && GetLastError() == ERROR_IO_PENDING) {
+        if (WaitForSingleObject(ov.hEvent, ms) == WAIT_OBJECT_0) ok = GetOverlappedResult(r->h, &ov, &got, FALSE);
+        else CancelIo(r->h);
+    }
+    CloseHandle(ov.hEvent);
+    return ok ? (int)got : 0;
+}
+/* send an output report that asks for an acknowledgement (0x22) and wait for it, sending again up to three
+ * times: the remote drops reports that come too fast (a Wii, and Dolphin, wait the same way). Reports that
+ * arrive meanwhile still count (a status report is left out: the setup asks for one at its end). */
+static int send_acked(Remote *r, u8 *b, int n, const char *what) {
+    b[1] |= 0x02;
+    for (int tries = 0; tries < 3; tries++) {
+        if (!send(r, b, n)) { Sleep(20); continue; }
+        DWORD until = GetTickCount() + 300;
+        u8 in[64];
+        while ((LONG)(until - GetTickCount()) > 0) {
+            int got = read_report(r, in, until - GetTickCount());
+            if (got <= 0) continue;
+            if (in[0] == 0x22 && got >= 5 && in[3] == b[0]) {
+                r->heard = 1;
+                if (in[4]) fprintf(stderr, "wiimote: Wii Remote %d refused %s (error %d)\n", (int)(r - rm) + 1, what, in[4]);
+                return !in[4];
+            }
+            if (in[0] != 0x20) parse(r, in, got);
+        }
+    }
+    if (r->heard) fprintf(stderr, "wiimote: Wii Remote %d didn't answer %s\n", (int)(r - rm) + 1, what);   /* (not an empty slot) */
+    return 0;
+}
+static int write_reg(Remote *r, u32 addr, const u8 *data, int n) {   /* 0x16: write up to 16 bytes */
     u8 b[22] = {0x16, 0x04, (u8)(addr >> 16), (u8)(addr >> 8), (u8)addr, (u8)n};
     memcpy(b + 6, data, n);
-    send(r, b, 22);
-    Sleep(30);
+    char what[40];
+    snprintf(what, sizeof what, "the write to %06X", addr);
+    return send_acked(r, b, 22, what);
 }
 static void read_mem(Remote *r, u32 addr, int space, u16 n) {   /* 0x17: answer arrives as 0x21 */
     u8 b[7] = {0x17, (u8)(space ? 0x04 : 0x00), (u8)(addr >> 16), (u8)(addr >> 8), (u8)addr, (u8)(n >> 8), (u8)n};
@@ -86,15 +128,16 @@ static void set_leds(Remote *r) { u8 b[2] = {0x11, (u8)(r->leds << 4)}; send(r, 
 static void setup(Remote *r) {
     set_leds(r);
     /* IR camera: on, "basic" points (10 bytes for 4 points, what report 0x37 carries), Wii's sensitivity */
-    u8 on[2] = {0x13, 0x04}; send(r, on, 2); Sleep(30);
-    u8 on2[2] = {0x1A, 0x04}; send(r, on2, 2); Sleep(30);
+    u8 on[2] = {0x13, 0x04}; send_acked(r, on, 2, "IR camera on (13)");
+    u8 on2[2] = {0x1A, 0x04}; send_acked(r, on2, 2, "IR camera on (1A)");
     u8 one = 0x08; write_reg(r, 0xB00030, &one, 1);
     static const u8 blk1[9] = {0x02, 0x00, 0x00, 0x71, 0x01, 0x00, 0xAA, 0x00, 0x64};
     static const u8 blk2[2] = {0x63, 0x03};
-    write_reg(r, 0xB00000, blk1, 9);
-    write_reg(r, 0xB0001A, blk2, 2);
-    u8 mode = 0x01; write_reg(r, 0xB00033, &mode, 1);   /* basic */
-    write_reg(r, 0xB00030, &one, 1);
+    int ok = write_reg(r, 0xB00000, blk1, 9);
+    ok &= write_reg(r, 0xB0001A, blk2, 2);
+    u8 mode = 0x01; ok &= write_reg(r, 0xB00033, &mode, 1);   /* basic */
+    ok &= write_reg(r, 0xB00030, &one, 1);
+    if (r->heard) fprintf(stderr, "wiimote: Wii Remote %d IR camera set up%s\n", (int)(r - rm) + 1, ok ? "" : " (not all of it took)");
     read_mem(r, 0x0016, 0, 10);   /* accelerometer calibration */
     u8 st[2] = {0x15, 0x00}; send(r, st, 2);   /* status: is an extension plugged in? */
     set_mode(r);
@@ -110,6 +153,7 @@ static void ext_init(Remote *r) {   /* the unencrypted way: 0x55 to F0, 0x00 to 
 
 static void parse(Remote *r, const u8 *d, int n) {
     if (n < 3) return;
+    r->heard = 1;
     u16 btn = (u16)(((d[1] | d[2] << 8)) & 0x9F1F);
     EnterCriticalSection(&r->lock);
     r->buttons = btn;
@@ -161,7 +205,7 @@ static DWORD WINAPI reader(void *arg) {
     u8 buf[64];
     OVERLAPPED ov = {0};
     ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
-    int idle = 0;
+    int idle = 0, quiet = 0;   /* timeouts of 100 ms: since the last re-ask, since the last report */
     while (r->alive) {
         DWORD got = 0;
         ResetEvent(ov.hEvent);
@@ -170,6 +214,7 @@ static DWORD WINAPI reader(void *arg) {
             DWORD w = WaitForSingleObject(ov.hEvent, 100);
             if (w != WAIT_OBJECT_0) {
                 CancelIo(r->h);
+                quiet++;
                 if (++idle > 50) { set_mode(r); idle = 0; }   /* quiet for 5 s: ask again */
                 continue;
             }
@@ -180,8 +225,17 @@ static DWORD WINAPI reader(void *arg) {
             Sleep(10);
             continue;
         }
+        int was_quiet = quiet >= 10;
+        quiet = 0;
         idle = 0;
         parse(r, buf, (int)got);
+        /* reports after a second or more of silence: the remote has just connected (a DolphinBar lists all four
+         * slots from the start, empty or not) or came back, so the setup sent before never reached it and its IR
+         * camera is off. In reporting mode 0x37 a connected remote reports all the time. */
+        if (was_quiet) {
+            fprintf(stderr, "wiimote: Wii Remote %d connected: setting up its IR camera\n", (int)(r - rm) + 1);
+            setup(r);
+        }
         /* rumble / LED changes from the game */
         static int sent_r[NWM] = {-1, -1, -1, -1}, sent_l[NWM] = {-1, -1, -1, -1};
         int i = (int)(r - rm);
@@ -219,6 +273,7 @@ static void find_remotes(void) {
                 if (HidD_GetAttributes_(h, &at) && at.VendorID == 0x057E && (at.ProductID == 0x0306 || at.ProductID == 0x0330)) {
                     Remote *r = &rm[nrm++];
                     memset(r, 0, sizeof *r);
+                    memset(r->dot, 0xFF, sizeof r->dot);   /* no points until the camera reports some */
                     r->h = h;
                     r->out_len = 22; r->in_len = 22;
                     void *pp;
@@ -255,10 +310,20 @@ int wiimote_hid_frame(int idx, WiiFrame *f) {
         f->acc[k] = (s16)((r->acc[k] - zero) * 100 / span);
     }
     f->flags |= WF_RAWIR;
+    int seen = 0;
     for (int k = 0; k < 4; k++) {
         f->dot[k][0] = r->dot[k][0] >= 1023 || r->dot[k][1] >= 767 ? 1023 : r->dot[k][0];
-        f->dot[k][1] = r->dot[k][1];
+        f->dot[k][1] = r->dot[k][1] < 767 ? 767 - r->dot[k][1] : r->dot[k][1];   /* the camera counts y the other way up from WPAD */
+        seen += f->dot[k][0] < 1023;
     }
+    /* for mss.log: when the camera starts or stops seeing the sensor bar (a few times at most) */
+    static int last_seen[NWM] = {-1, -1, -1, -1}, notes;
+    if ((seen > 0) != (last_seen[idx] > 0) && notes < 20) {
+        notes++;
+        if (seen) fprintf(stderr, "wiimote: Wii Remote %d sees %d sensor bar point%s (%u,%u)\n", idx + 1, seen, seen == 1 ? "" : "s", f->dot[0][0], f->dot[0][1]);
+        else fprintf(stderr, "wiimote: Wii Remote %d sees no sensor bar points\n", idx + 1);
+    }
+    last_seen[idx] = seen;
     if (r->ext) {
         f->flags |= WF_NUNCHUK | WF_NCACC;
         const u8 *e = r->ncraw;

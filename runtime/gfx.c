@@ -517,7 +517,7 @@ static void bind_texture(int map) {
     int bytes = tex_bytes(fmt, w, h);
     e = tex_find_efb(addr);
     if (!e) {
-        if (!bytes || (addr & 0x3FFFFFFFu) + bytes > 0x14000000u) { glBindTexture(GL_TEXTURE_2D, 0); return; }
+        if (!bytes || (addr & 0x3FFFFFFFu) + bytes > 0x14000000u) { glBindTexture(GL_TEXTURE_2D, 0); bound[map] = 0; return; }
         u32 raw = tex_hash(MEM + addr, bytes), hsh = raw ^ (fmt >= 8 && fmt <= 10 ? tex_hash(tmem_tlut + tlut_off, fmt == 8 ? 32 : 512) * 31 : 0);
         for (int i = tex_head[tex_slot(addr)]; i && !e; i = texcache[i - 1].next) {
             TexEntry *t = &texcache[i - 1];
@@ -746,6 +746,86 @@ static void upload_uniforms(const Uniforms *u) {
     }
     glBindBufferRange(GL_UNIFORM_BUFFER, 0, ubo, off, sizeof *u);
     off += size;
+    void interp_note_uniforms(const Uniforms *u);
+    interp_note_uniforms(u);
+}
+
+/* ---- frame interpolation (RT_INTERP=1). The game runs at 60 frames a second and moves things a fixed
+ * step per frame, so more frames have to be made up. Each frame's GL work is recorded as it is drawn
+ * (draws with their program, textures, state, vertices and uniform block; EFB copies; clears). When
+ * the frame is done it is kept, and the recording is played again with the matrices (positions,
+ * normals, projection) halfway between the previous frame's and this one's: that picture is shown
+ * first and the real frame half a frame later. Draws are paired between the two frames by program,
+ * textures and size, in order; a draw without a partner, or one whose matrices jumped (a camera cut),
+ * is drawn as it is. */
+enum { OP_TRIS, OP_ARRAYS, OP_COPY, OP_CLEAR };
+typedef struct {
+    u8 kind, mode, tmask;
+    GLuint prog, tex[8];
+    u32 st[6];            /* bp 0x00 0x40 0x41 0x20 0x21 0x43 */
+    int uidx;             /* uniform block (frame's list) */
+    u32 a, b, n;          /* TRIS: vstart, istart, indices; ARRAYS: first, -, count */
+    u32 key;
+    u32 cmd; int sx, sy, sw, sh, tw, th; GLuint ctex;              /* COPY */
+    int cx, cy, cw, ch; u8 cmask[4], zmask; float cc[4]; double cz; /* CLEAR */
+} Op;
+typedef struct { Op *ops; int nops, cap; Uniforms *us; int nus, ucap; int adv, valid; } RecFrame;
+static RecFrame rec[2];
+static int rec_cur, interp_on = -1, replaying;
+static int cur_uidx = -1;
+static Uniforms last_up;
+static struct { GLuint prog, tex[8]; u8 tmask; u32 st[6]; int uidx; } bstate;   /* the batch being built */
+
+static int interp_enabled(void) {
+    if (interp_on < 0) interp_on = ENV("RT_INTERP") && atoi(ENV("RT_INTERP")) != 0;
+    return interp_on;
+}
+void interp_note_uniforms(const Uniforms *u) {
+    if (replaying) return;
+    last_up = *u;
+    if (!interp_enabled()) return;
+    RecFrame *f = &rec[rec_cur];
+    if (f->nus == f->ucap) { f->ucap = f->ucap ? f->ucap * 2 : 256; f->us = realloc(f->us, (size_t)f->ucap * sizeof *f->us); }
+    f->us[f->nus] = *u;
+    cur_uidx = f->nus++;
+}
+static Op *rec_op(int kind) {
+    if (replaying || !interp_enabled()) return NULL;
+    RecFrame *f = &rec[rec_cur];
+    if (f->nops == f->cap) { f->cap = f->cap ? f->cap * 2 : 1024; f->ops = realloc(f->ops, (size_t)f->cap * sizeof *f->ops); }
+    Op *o = &f->ops[f->nops++];
+    memset(o, 0, sizeof *o);
+    o->kind = (u8)kind;
+    return o;
+}
+static void rec_state(u32 st[6]) {
+    st[0] = g_gpu.bp[0x00]; st[1] = g_gpu.bp[0x40]; st[2] = g_gpu.bp[0x41];
+    st[3] = g_gpu.bp[0x20]; st[4] = g_gpu.bp[0x21]; st[5] = g_gpu.bp[0x43];
+}
+static u32 op_key(const Op *o) {
+    u32 h = 2166136261u;
+#define MIX(v) (h = (h ^ (u32)(v)) * 16777619u)
+    MIX(o->kind); MIX(o->prog); MIX(o->n); MIX(o->mode);
+    for (int m = 0; m < 8; m++) MIX(o->tex[m]);
+#undef MIX
+    return h;
+}
+/* the batch's program, textures, state and uniforms, when it starts (gfx_draw) */
+static void rec_batch_begin(GLuint prog, u8 tmask, const GLuint *bound) {
+    if (!interp_enabled()) return;
+    bstate.prog = prog; bstate.tmask = tmask;
+    for (int m = 0; m < 8; m++) bstate.tex[m] = tmask >> m & 1 ? bound[m] : 0;
+    rec_state(bstate.st);
+    bstate.uidx = cur_uidx;
+}
+static void rec_draw(int kind, int mode, u32 a, u32 b, u32 n) {
+    Op *o = rec_op(kind);
+    if (!o) return;
+    o->mode = (u8)mode; o->prog = bstate.prog; o->tmask = bstate.tmask;
+    memcpy(o->tex, bstate.tex, sizeof o->tex);
+    memcpy(o->st, bstate.st, sizeof o->st);
+    o->uidx = bstate.uidx; o->a = a; o->b = b; o->n = n;
+    o->key = op_key(o);
 }
 
 /* ---- dynamic aspect (see aspect.c). The projection for the current draw is adapted to the surface
@@ -811,6 +891,7 @@ static void batch_flush(void) {
         glUseProgram(batch_prog);
         glBindVertexArray(vao);
         glDrawElementsBaseVertex(GL_TRIANGLES, nbi, GL_UNSIGNED_INT, (void *)((size_t)istart * 4), (GLint)vstart);
+        rec_draw(OP_TRIS, 0, vstart, istart, nbi);
     }
     vstart += nbv;
     istart += nbi;
@@ -820,6 +901,7 @@ static void batch_flush(void) {
 /* move a ring cursor into its next quarter: fence the quarter left, wait for the next one's last use */
 static void ring_advance(u32 *start, u32 *cur, u32 qsize, GLsync *fences) {
     u32 nq = (*cur + 1) & 3;
+    rec[rec_cur].adv++;   /* (four in one frame: its first vertices are gone, no interpolation) */
     if (fences[*cur]) glDeleteSync(fences[*cur]);
     fences[*cur] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (fences[nq]) {
@@ -896,9 +978,10 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
         have_sig = 1;
         batch_prog = prog;
         glUseProgram(prog);
+        u8 tmask = 0;
         for (int s = 0; s < ns; s++) {
             u32 tref = k.tref[s >> 1] >> ((s & 1) * 12);
-            if ((tref >> 6) & 1) bind_texture(tref & 7);
+            if ((tref >> 6) & 1) { bind_texture(tref & 7); tmask |= (u8)(1 << (tref & 7)); }
         }
         static Uniforms u;
         static int u_adapt = -1;
@@ -914,6 +997,7 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
         glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
         glViewport(0, 0, EW, EH);
         apply_state();
+        rec_batch_begin(prog, tmask, tex_bound);
     }
     /* append vertices */
     ring_room(n, n * 3);
@@ -944,6 +1028,7 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
         static const GLenum mode[8] = {0, 0, 0, 0, 0, GL_LINES, GL_LINE_STRIP, GL_POINTS};
         glBindVertexArray(vao);
         glDrawArrays(mode[prim], (GLint)(vstart + base), n);
+        rec_draw(OP_ARRAYS, (int)mode[prim], vstart + base, 0, n);
         vstart += nbv;   /* the batch was empty (lines/points always flush first): consume these */
         nbv = 0;
         have_sig = 0;
@@ -1066,6 +1151,220 @@ static void write_ppm(const char *dir, u64 frame, int sx, int sy, int w, int h) 
 
 #include <time.h>
 static struct timespec g_start;
+void gfx_present(int sx, int sy, int sw, int sh);
+/* ---- frame interpolation: replay and presenting (see "frame interpolation" above) */
+static GLuint held_fbo, held_tex;
+static int held_w, held_h;
+static int present_defer, pending;            /* gfx_present leaves the window to us; frame N waits */
+static int pend_sx, pend_sy, pend_sw, pend_sh;
+static struct timespec pend_due, last_frame_t;
+static double frame_ns = 16683333.0;          /* time between the game's frames (measured) */
+
+static void hold_frame(void) {   /* EFB -> held texture */
+    if (!held_fbo || held_w != EW || held_h != EH) {
+        if (!held_fbo) { glGenFramebuffers(1, &held_fbo); glGenTextures(1, &held_tex); }
+        glBindTexture(GL_TEXTURE_2D, held_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, EW, EH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, held_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, held_tex, 0);
+        held_w = EW; held_h = EH;
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, efb_fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, held_fbo);
+    glBlitFramebuffer(0, 0, EW, EH, 0, 0, EW, EH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+static void unhold_frame(void) {   /* held texture -> EFB (the game may draw on top of the last frame) */
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, held_fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, efb_fbo);
+    glBlitFramebuffer(0, 0, EW, EH, 0, 0, EW, EH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+}
+
+/* the previous frame's partner of each op of this one: same key, same occurrence */
+#define MH 16384
+static struct { u32 key, occ; int idx; } mh[MH];
+static int mh_count[MH];
+static int *partner;
+static int partner_cap;
+static void match_ops(const RecFrame *cf, const RecFrame *pf) {
+    if (partner_cap < cf->nops) { partner_cap = cf->nops * 2; partner = realloc(partner, (size_t)partner_cap * sizeof *partner); }
+    memset(mh, 0, sizeof mh);
+    memset(mh_count, 0, sizeof mh_count);
+    for (int i = 0; i < pf->nops; i++) {
+        u32 k = pf->ops[i].key, occ = (u32)mh_count[k & (MH - 1)]++;   /* (shared counters on collisions: fine) */
+        for (u32 j = (k * 31 + occ) & (MH - 1), t = 0; t < MH; j = (j + 1) & (MH - 1), t++)
+            if (!mh[j].idx) { mh[j].key = k; mh[j].occ = occ; mh[j].idx = i + 1; break; }
+    }
+    memset(mh_count, 0, sizeof mh_count);
+    for (int i = 0; i < cf->nops; i++) {
+        u32 k = cf->ops[i].key, occ = (u32)mh_count[k & (MH - 1)]++;
+        partner[i] = -1;
+        for (u32 j = (k * 31 + occ) & (MH - 1), t = 0; t < MH && mh[j].idx; j = (j + 1) & (MH - 1), t++)
+            if (mh[j].key == k && mh[j].occ == occ) { partner[i] = mh[j].idx - 1; break; }
+    }
+}
+
+/* a uniform block between two frames' (t = 0: the previous one, 1: this one); 0 when the matrices
+ * jumped (a camera cut, something teleported): then this frame's is used as it is */
+static int lerp_uniforms(Uniforms *out, const Uniforms *p, const Uniforms *c, float t) {
+    float d = 0, m = 0;
+    for (int r = 0; r < 64; r++)
+        for (int k = 0; k < 4; k++) { d += fabsf(c->pmtx[r][k] - p->pmtx[r][k]); m += fabsf(c->pmtx[r][k]); }
+    if (d > 0.25f * m + 1e-3f) return 0;
+    *out = *c;
+#define L(f) (p->f + (c->f - p->f) * t)
+    for (int r = 0; r < 64; r++) for (int k = 0; k < 4; k++) out->pmtx[r][k] = L(pmtx[r][k]);
+    for (int r = 0; r < 32; r++) for (int k = 0; k < 4; k++) out->nmtx[r][k] = L(nmtx[r][k]);
+    for (int k = 0; k < 4; k++) out->proj[0][k] = L(proj[0][k]);
+    out->proj[1][0] = L(proj[1][0]); out->proj[1][1] = L(proj[1][1]);
+    for (int l = 0; l < 8; l++) for (int k = 0; k < 4; k++) { out->lpos[l][k] = L(lpos[l][k]); out->ldir[l][k] = L(ldir[l][k]); }
+#undef L
+    return 1;
+}
+
+static void set_bp_state(const u32 st[6]) {
+    g_gpu.bp[0x00] = st[0]; g_gpu.bp[0x40] = st[1]; g_gpu.bp[0x41] = st[2];
+    g_gpu.bp[0x20] = st[3]; g_gpu.bp[0x21] = st[4]; g_gpu.bp[0x43] = st[5];
+    g_gpu.state_epoch++;
+}
+
+/* draw this frame's recording again at time t between the previous frame and this one */
+static int lerped_ops;
+static void replay(const RecFrame *cf, const RecFrame *pf, float t) {
+    replaying = 1;
+    u32 saved[6];
+    rec_state(saved);
+    match_ops(cf, pf);
+    glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+    glViewport(0, 0, EW, EH);
+    int last_c = -2, last_p = -2;
+    static Uniforms lu;
+    lerped_ops = 0;
+    for (int i = 0; i < cf->nops; i++) {
+        const Op *o = &cf->ops[i];
+        if (o->kind == OP_TRIS || o->kind == OP_ARRAYS) {
+            glUseProgram(o->prog);
+            for (int m = 0; m < 8; m++)
+                if (o->tmask >> m & 1) { glActiveTexture(GL_TEXTURE0 + m); glBindTexture(GL_TEXTURE_2D, o->tex[m]); }
+            set_bp_state(o->st);
+            apply_state();
+            int pu = partner[i] >= 0 ? pf->ops[partner[i]].uidx : -1;
+            if (o->uidx >= 0 && (o->uidx != last_c || pu != last_p)) {
+                const Uniforms *cu = &cf->us[o->uidx];
+                if (pu >= 0 && lerp_uniforms(&lu, &pf->us[pu], cu, t)) { upload_uniforms(&lu); lerped_ops++; }
+                else upload_uniforms(cu);
+                last_c = o->uidx; last_p = pu;
+            }
+            glBindVertexArray(vao);
+            if (o->kind == OP_TRIS) glDrawElementsBaseVertex(GL_TRIANGLES, (GLsizei)o->n, GL_UNSIGNED_INT, (void *)((size_t)o->b * 4), (GLint)o->a);
+            else glDrawArrays(o->mode, (GLint)o->a, (GLsizei)o->n);
+        } else if (o->kind == OP_COPY) {
+            set_bp_state(o->st);
+            glDisable(GL_SCISSOR_TEST);
+            glBindTexture(GL_TEXTURE_2D, o->ctex);
+            efb_convert_copy(o->ctex, o->cmd, o->sx, o->sy, o->sw, o->sh, o->tw, o->th);
+            glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+            glViewport(0, 0, EW, EH);
+            last_c = last_p = -2;   /* (the copy uses its own program) */
+        } else if (o->kind == OP_CLEAR) {
+            glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(o->cx, o->cy, o->cw, o->ch);
+            glColorMask(o->cmask[0], o->cmask[1], o->cmask[2], o->cmask[3]);
+            glDepthMask(o->zmask);
+            glClearColor(o->cc[0], o->cc[1], o->cc[2], o->cc[3]);
+            glClearDepth(o->cz);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_SCISSOR_TEST);
+            g_gpu.state_epoch++;
+        }
+    }
+    set_bp_state(saved);
+    upload_uniforms(&last_up);   /* the game's own block bound again */
+    replaying = 0;
+    invalidate_gl_caches();
+    have_sig = 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+}
+
+static void present_held(void) {
+    window_present(held_tex, px_x(pend_sx), pend_sy * S, px_x(pend_sx + pend_sw) - px_x(pend_sx), pend_sh * S, EW, EH);
+    glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+    invalidate_gl_caches();
+    have_sig = 0;
+    upload_uniforms(&last_up);
+}
+int gfx_present_waiting(void) { return pending; }
+/* GPU thread, between commands: frame N's turn to be shown */
+void gfx_present_pending(void) {
+    if (!pending) return;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec < pend_due.tv_sec || (now.tv_sec == pend_due.tv_sec && now.tv_nsec < pend_due.tv_nsec)) return;
+    batch_flush();
+    have_sig = 0;
+    pending = 0;
+    present_held();
+}
+
+/* the end of a frame (its copy to the XFB), with interpolation on */
+static void interp_frame_end(int sx, int sy, int sw, int sh) {
+    if (pending) { pending = 0; present_held(); }   /* (frame N-1 still waiting: show it now) */
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (last_frame_t.tv_sec) {
+        double dt = (now.tv_sec - last_frame_t.tv_sec) * 1e9 + (now.tv_nsec - last_frame_t.tv_nsec);
+        if (dt > 5e6 && dt < 50e6) frame_ns = frame_ns * 0.9 + dt * 0.1;
+    }
+    last_frame_t = now;
+    present_defer = 1;
+    gfx_present(sx, sy, sw, sh);   /* dumps, video, window tracking: everything but showing it */
+    present_defer = 0;
+    pend_sx = sx; pend_sy = sy; pend_sw = sw; pend_sh = sh;
+    hold_frame();
+    RecFrame *cf = &rec[rec_cur], *pf = &rec[rec_cur ^ 1];
+    int ok = pf->valid && cf->adv < 4 && pf->adv < 4 && cf->nops && pf->nops;
+    if (ok) {
+        replay(cf, pf, 0.5f);
+        const char *dir = ENV("RT_INTERP_DUMP");   /* the in-between pictures, as frame_<N>.ppm (between N-1 and N), */
+        long long f = (long long)g_gpu.frames;     /* in RT_FRAMES_FROM..RT_FRAMES_TO */
+        if (dir && f >= (ENV("RT_FRAMES_FROM") ? atoll(ENV("RT_FRAMES_FROM")) : 0) && f <= (ENV("RT_FRAMES_TO") ? atoll(ENV("RT_FRAMES_TO")) : 1LL << 40)) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, efb_fbo);
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            if (!frame_rgba) frame_rgba = malloc((size_t)EW * EH * 4);
+            glReadPixels(0, 0, EW, EH, GL_RGBA, GL_UNSIGNED_BYTE, frame_rgba);
+            write_ppm(dir, g_gpu.frames, sx, sy, sw, sh);
+        }
+        if (ENV("RT_INTERP_LOG")) fprintf(stderr, "interp frame %llu: %d ops (%d before), %d with blended matrices\n",
+                                          (unsigned long long)g_gpu.frames, cf->nops, pf->nops, lerped_ops);
+        window_present(efb_color, px_x(sx), sy * S, px_x(sx + sw) - px_x(sx), sh * S, EW, EH);
+        unhold_frame();
+        invalidate_gl_caches();
+        have_sig = 0;
+        upload_uniforms(&last_up);
+    }
+    /* frame N: half a frame later (shown by gfx_present_pending), or now when there's no in-between one */
+    if (ok && gpu_threaded) {
+        long long due = now.tv_nsec + (long long)(frame_ns / 2);
+        pend_due.tv_sec = now.tv_sec + (time_t)(due / 1000000000LL);
+        pend_due.tv_nsec = (long)(due % 1000000000LL);
+        pending = 1;
+    } else
+        present_held();
+    /* the next frame records into the other buffer; it starts with the uniform block now bound */
+    cf->valid = 1;
+    rec_cur ^= 1;
+    RecFrame *nf = &rec[rec_cur];
+    nf->nops = nf->nus = nf->adv = 0;
+    nf->valid = 0;
+    interp_note_uniforms(&last_up);
+}
+
+
 
 /* RT_VIDEO=file: stream presented frames to ffmpeg as constant 60 fps video in wall-clock time
  * (frames repeat while the game holds one), so playback speed is what a player would see */
@@ -1223,7 +1522,7 @@ void gfx_present(int sx, int sy, int sw, int sh) {
         }
     }
     record_video(sx, sy, sw, sh);
-    window_present(efb_color, px_x(sx), sy * S, px_x(sx + sw) - px_x(sx), sh * S, EW, EH);
+    if (!present_defer) window_present(efb_color, px_x(sx), sy * S, px_x(sx + sw) - px_x(sx), sh * S, EW, EH);
     track_window();
     glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
 }
@@ -1245,7 +1544,8 @@ void gfx_efb_copy(u32 cmd) {
                     (unsigned long long)draws, (unsigned long long)verts_total, nprogs, ntex, (unsigned long long)g_gpu.ndl, g_gpu.bad_ops, (unsigned long long)g_gpu.preloads);
         g_gpu.last_frame_draws = draws;
         draws = verts_total = 0;
-        gfx_present(sx, sy, sw, sh);
+        if (interp_enabled()) interp_frame_end(sx, sy, sw, sh);
+        else gfx_present(sx, sy, sw, sh);
     } else if (sw > 0 && sh > 0 && sx + sw <= EFB_W && sy + sh <= EFB_H) {
         /* EFB -> texture: kept as a GL texture found by its guest address */
         int half = (cmd >> 9) & 1;
@@ -1265,6 +1565,8 @@ void gfx_efb_copy(u32 cmd) {
             int ptw = (int)lroundf(tw * SX); if (ptw < 1) ptw = 1;
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ptw, th * S, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
             efb_convert_copy(e->tex, cmd, sx, sy, sw, sh, ptw, th * S);
+            Op *o = rec_op(OP_COPY);
+            if (o) { o->cmd = cmd; o->sx = sx; o->sy = sy; o->sw = sw; o->sh = sh; o->tw = ptw; o->th = th * S; o->ctex = e->tex; rec_state(o->st); o->key = 0; }
             glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
         }
     }
@@ -1282,6 +1584,14 @@ void gfx_efb_copy(u32 cmd) {
         glClearDepth((zv & 0xFFFFFF) / 16777215.0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glDisable(GL_SCISSOR_TEST);
+        Op *o = rec_op(OP_CLEAR);
+        if (o) {
+            o->cx = px_x(sx); o->cy = (EFB_H - sy - sh) * S; o->cw = px_x(sx + sw) - px_x(sx); o->ch = sh * S;
+            o->cmask[0] = o->cmask[1] = o->cmask[2] = (u8)((pe >> 3) & 1); o->cmask[3] = (u8)((pe >> 4) & 1);
+            o->zmask = (u8)((g_gpu.bp[0x40] >> 4) & 1);
+            o->cc[0] = (ar & 255) / 255.f; o->cc[1] = ((gb >> 8) & 255) / 255.f; o->cc[2] = (gb & 255) / 255.f; o->cc[3] = ((ar >> 8) & 255) / 255.f;
+            o->cz = (zv & 0xFFFFFF) / 16777215.0;
+        }
     }
 }
 

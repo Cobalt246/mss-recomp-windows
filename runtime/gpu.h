@@ -45,6 +45,8 @@ void gfx_flush(void);
 void gfx_batch_flush(void);
 void gfx_load_tlut(void);
 void gfx_present(int sx, int sy, int sw, int sh);
+void gfx_present_pending(void);   /* frame interpolation: show a frame that waits its turn */
+int gfx_present_waiting(void);
 
 /* window / frontend (window.c) */
 int gfx_window_init(int w, int h);

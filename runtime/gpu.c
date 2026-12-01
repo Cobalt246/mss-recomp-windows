@@ -84,6 +84,7 @@ static void *gpu_main(void *arg) {
     gfx_init();
     struct timespec last_poll = {0};
     for (;;) {
+        gfx_present_pending();
         u32 r = atomic_load_explicit(&ring_r, memory_order_relaxed);
         u32 w = atomic_load_explicit(&ring_w, memory_order_acquire);
         struct timespec now;
@@ -106,7 +107,7 @@ static void *gpu_main(void *arg) {
             if (atomic_load_explicit(&ring_w, memory_order_acquire) == r) {
                 struct timespec until;   /* the condition variable's clock is CLOCK_REALTIME */
                 clock_gettime(CLOCK_REALTIME, &until);
-                until.tv_nsec += 4000000;
+                until.tv_nsec += gfx_present_waiting() ? 1000000 : 4000000;   /* (a held frame may be due) */
                 if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
                 pthread_cond_timedwait(&gpu_cv, &gpu_mu, &until);   /* also wakes for window polling */
             }
@@ -126,6 +127,7 @@ static void *gpu_main(void *arg) {
             stream_len += n;
             r += 4 + n;
             if (stream_len >= stream_need) parse_stream();
+            gfx_present_pending();
         }
         atomic_store_explicit(&ring_r, r, memory_order_release);
         struct timespec b1;

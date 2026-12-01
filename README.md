@@ -67,9 +67,11 @@ shake). You then pick the game's control scheme in its own Controls screen, the 
 Add device, Bluetooth, then press the red sync button under the battery cover (or 1 and 2 together) and
 pick Nintendo RVL-CNT-01. The pointer needs a sensor bar.
 
-> **Real Wii Remotes haven't been tested yet.** If you try one, please
-> [open an issue](https://github.com/Cobalt246/mss-recomp-windows/issues) and let us know how it went,
-> good or bad.
+A Mayflash DolphinBar works too: set it to mode 4, sync the remote to the bar, and the bar is also the
+sensor bar. That's the only setup tested so far (buttons, pointer and Nunchuk). If you use a remote some
+other way, such as plain Bluetooth, please
+[open an issue](https://github.com/Cobalt246/mss-recomp-windows/issues) and let us know how it went,
+good or bad.
 
 The device for each player can be any device, the keyboard and mouse, controller 1 to 4, or Wii Remote
 1 to 4. The pointer follows the mouse exactly. Rumble goes to the player's controller.
@@ -145,7 +147,8 @@ file in `mods\` and run `build-windows.bat` again.
 ## Known issues
 
 - Only the USA disc (RMBE01) is supported.
-- Real Wii Remotes are untested (see above), and the remote's speaker doesn't play sounds.
+- Real Wii Remotes are only tested through a DolphinBar (see above), and the remote's speaker doesn't
+  play sounds.
 - The code still builds on Linux, but this fork is only tested on Windows.
 
 ## Running without the launcher

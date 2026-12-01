@@ -54,9 +54,12 @@ Each player (1 to 4) has a control mode, a device, and their own binds. Pick the
 Controls tab.
 
 **Emulated Wii Remote** works like Dolphin: you bind your keyboard, mouse or controller to the Wii
-Remote and Nunchuk buttons, the Nunchuk stick, the pointer, tilt and motions (swing sideways, swing down,
-shake). You then pick the game's control scheme in its own Controls screen, the same as on a Wii.
+Remote and Nunchuk buttons, the Nunchuk stick, the pointer, tilt and motions (swing, shake, pitch up,
+pitch down). You then pick the game's control scheme in its own Controls screen, the same as on a Wii.
 - Nothing is bound to start with. The launcher warns you if you press Play without any binds.
+- The motions play once per press (Shake keeps going while held). Pitching: Pitch Up winds up, Pitch
+  Down throws (quickly one after the other: an uncharged pitch). Batting: Pitch Down alone is a slap hit,
+  Pitch Up then Pitch Down a charged hit. Running: any motion.
 - **Sideways D-Pad Toggle** switches the d-pad between upright and sideways, like Dolphin's toggle. It
   starts upright, and a small message in the corner shows which way it's set.
 - Tick **Nunchuk plugged in** if you want the Nunchuk.
@@ -225,3 +228,12 @@ The tracing build (`make EXTRA=-DTRACE`) and other `make` targets are run from a
 terminal, which `build-windows.bat` installed. A few of the original project's tools are Linux-only: the
 host profiler (`RT_HOSTPROF`), watchpoints (`RT_WATCH`) and the `kill -USR1` thread dump.
 `STATUS.md` is the original project's development log.
+
+## Credits
+
+- [PotatoCannon11/mss-recomp](https://github.com/PotatoCannon11/mss-recomp) by PotatoCannon11: the
+  original recompilation of Mario Super Sluggers (for Linux) that this fork is built on.
+- [Wii-Patches/Super-Sluggers-Patch](https://github.com/Wii-Patches/Super-Sluggers-Patch) by quatric
+  (MIT License): the emulated Wii Remote's motions (swing, shake, pitch up and down) are their
+  recordings of a real Wii Remote, played back the way their Classic and GameCube controller
+  patch does it.

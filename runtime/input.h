@@ -32,9 +32,10 @@
     X(WM_POINT_DOWN,   "Pointer down", "Pointer") \
     X(WM_POINT_LEFT,   "Pointer left", "Pointer") \
     X(WM_POINT_RIGHT,  "Pointer right", "Pointer") \
+    X(WM_SWING,        "Swing", "Motion") \
     X(WM_SHAKE,        "Shake", "Motion") \
-    X(WM_SWING,        "Swing Sideways", "Motion") \
-    X(WM_THROW,        "Swing Down", "Motion") \
+    X(WM_PITCH_UP,     "Pitch Up", "Motion") \
+    X(WM_THROW,        "Pitch Down", "Motion") \
     X(WM_TILT_LEFT,    "Tilt left", "Motion") \
     X(WM_TILT_RIGHT,   "Tilt right", "Motion") \
     X(WM_TILT_UP,      "Tilt Up", "Motion") \

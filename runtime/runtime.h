@@ -50,6 +50,10 @@ typedef struct {
     float ir_x, ir_y;       /* WF_IR: the pointer, -1..1 (emulated) */
     s16 nc_acc[3];          /* WF_NCACC: Nunchuk accelerometer, WPAD units */
     u16 dot[4][2];          /* WF_RAWIR: the IR camera's points (x 0..1023, y 0..767; x 1023 = none) */
+    /* the accelerometer samples of this retrace, oldest first (a real remote reports at 100-200 Hz, so the
+     * game's KPAD takes 1-4 of them per frame through WPAD's sampling callback; the last is acc); 0: just acc */
+    s16 accs[4][3];
+    u8 nacc;
 } WiiFrame;
 enum { WF_NUNCHUK = 1, WF_IR = 2, WF_PRESENT = 4, WF_RAWIR = 8, WF_NCACC = 16 };
 extern WiiFrame g_wii[4];
@@ -100,7 +104,7 @@ extern int g_widescreen;
 extern float g_aspect_k;               /* surface aspect / game reference aspect */
 void aspect_set_surface(int w, int h);   /* SYSCONF aspect is 16:9 (default; RT_43=1 for 4:3) */
 void wpad_start_swing(void);
-void wpad_start_gesture(int g);   /* 0 swing, 1 / 2 throw */
+void wpad_start_gesture(int g);   /* 0 swing, 1 shake, 2 pitch up, 3 pitch down */
 extern HostPad g_pad;
 extern volatile int g_motor[4];   /* Wii Remote rumble motors (wpad.c) */
 void wpad_tick(CPU *c);

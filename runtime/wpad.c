@@ -28,8 +28,8 @@ typedef struct { int t, gesture; } Swing;
 static Swing sw[4];
 
 /* scripted input for testing without a window: RT_INPUT="from-to:KEYS;..." in retrace ticks
- * (60 per second). KEYS: A B 1 2 + - H (home) U D L R (d-pad), S (swing), T / Y (overhand throw,
- * either sign), P / Q (hold pointing up / down), @x,y (point at x,y in -1..1), Nunchuk (RT_NUNCHUK=1):
+ * (60 per second). KEYS: A B 1 2 + - H (home) U D L R (d-pad), S (swing), K (shake), T / Y (pitch up / down),
+ * P / Q (hold pointing up / down), @x,y (point at x,y in -1..1), Nunchuk (RT_NUNCHUK=1):
  * < > ^ v stick, Z / C buttons; e.g. "2200-2205:A" */
 static u64 ticks;
 static void scripted_input(void) {
@@ -62,8 +62,8 @@ static void scripted_input(void) {
             case 'U': b |= 0x0008; break; case 'D': b |= 0x0004; break;
             case 'L': b |= 0x0001; break; case 'R': b |= 0x0002; break;
             case 'S': swing = 1; break;
-            case 'T': swing = 2; break; case 'Y': swing = 3; break;
-            default: if (*s >= 'a' && *s <= 'n') swing = 4 + (*s - 'a'); break;   /* probe bursts */
+            case 'K': swing = 2; break; case 'T': swing = 3; break; case 'Y': swing = 4; break;
+            default: if (*s >= 'a' && *s <= 'n') swing = 5 + (*s - 'a'); break;   /* probe bursts */
             case 'P': pose = 1; break; case 'Q': pose = -1; break;
             case '<': nx = -1; break; case '>': nx = 1; break; case '^': ny = -1; break; case 'v': ny = 1; break;
             case 'Z': nz = 1; break; case 'C': ncb = 1; break;
@@ -79,47 +79,70 @@ static void scripted_input(void) {
     /* P / Q: hold the remote pointing up / down (gravity along the remote's length) instead of flat */
     g_pad.rest_y = (float)pose; g_pad.rest_z = pose ? 0.0f : 1.0f;
     Swing *w = &sw[wpad_channel_of(0) & 3];
-    if (swing && !w->t) { w->t = 1; w->gesture = swing - 1; }
+    static int swing_was;   /* once per tap, like a bound button */
+    if (swing && swing != swing_was) { w->t = 1; w->gesture = swing - 1; }
+    swing_was = swing;
 }
 
-/* a swing as the accelerometer sees it (in g, sampled per retrace): a fast sideways spike while the
- * remote accelerates, a reversal as it stops, then back to resting (1 g on z) */
-static const float swing_x[] = {0.5f, 1.5f, 3.0f, 4.0f, 4.0f, 3.2f, 2.0f, 0.5f, -1.5f, -2.8f, -2.0f, -0.8f, 0.0f};
-static const float swing_y[] = {0.2f, 0.5f, 1.0f, 1.5f, 1.2f, 0.8f, 0.4f, 0.0f, -0.4f, -0.6f, -0.3f, 0.0f, 0.0f};
-static const float swing_z[] = {1.2f, 1.6f, 2.2f, 2.6f, 2.4f, 2.0f, 1.5f, 1.0f, 0.6f, 0.5f, 0.8f, 1.0f, 1.0f};
-#define SWING_N (int)(sizeof swing_x / sizeof *swing_x)
-/* a downward swing (pitching "Throw: swing down"), shaped for the game's two-step matcher
- * (fn_801649B0 with patterns at 0x80643770): first a strong drop along the face axis (KPAD y+), then a
- * push along the remote's length toward the tip (KPAD z+, no y+); added to the resting pose
- * (T, or Y with the face axis mirrored) */
-static const float throw_y[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f, 3.0f, 3.5f, 3.0f, 2.0f, 0.8f, 0.0f};
-static const float throw_z[] = {-1.5f, -3.0f, -3.5f, -3.5f, -3.0f, -2.0f, 0.0f, 0.3f, 0.5f, 0.3f, 0.0f, 0.0f, 0.0f};
-void wpad_start_swing(void) { Swing *w = &sw[wpad_channel_of(0) & 3]; w->t = 1; w->gesture = 0; }
+/* The motions, as a real Wii Remote's accelerometer reports them at 200 Hz (3-4 samples a retrace), in WPAD's units
+ * (about 104 per g; +-512 is as far as the sensor goes). Recorded from a real remote in Dolphin by the
+ * Super Sluggers Patch (https://github.com/Wii-Patches/Super-Sluggers-Patch, MIT License, (c) 2026
+ * quatric; tools/sluggers.py), which replays them the same way for Classic and GameCube controllers.
+ * The game's own gesture code then sees a real swing, shake or pitch. While one plays it replaces the
+ * accelerometer (tilt included); the remote at rest reads (0, 0, 104). */
+typedef struct { s16 x, y, z; } Sample;
+#define REST {0, 0, 104}
+static const Sample g_swing[] = {{-512, 366, 404}, {-512, 510, 508}, {-512, 510, 508}, {-512, 510, 508}, {-512, 510, 508},
+    {-512, 510, 508}, {-512, 366, 404}, {-512, 180, 252}, REST, REST, REST, {511, -190, -48}, {511, -374, -200},
+    {511, -190, -48}, REST, REST, REST, REST, REST, REST};
+static const Sample g_shake[] = {{511, 0, 104}, {511, 0, 104}, {511, 0, 104}, {-512, 0, 104}, {-512, 0, 104}, {-512, 0, 104},
+    {511, 0, 104}, {511, 0, 104}, {511, 0, 104}, {-512, 0, 104}, {-512, 0, 104}, {-512, 0, 104}};
+static const Sample g_pitch_up[] = {{18, -4, 100}, {138, -32, 508}, {172, -38, 508}, {68, -16, 508}, {-226, 50, 508},
+    {-512, 168, 508}, {-512, 232, 508}, {-512, 256, 508}, {-512, 232, 508}, {-512, 152, 508}, {-79, 16, 68},
+    {511, -160, -216}, {511, -350, -264}, {511, -164, -112}, REST, REST, REST, REST};
+#define N(a) (int)(sizeof a / sizeof *a)
+enum { G_SWING, G_SHAKE, G_PITCH_UP, G_PITCH_DOWN, G_PROBE };   /* G_PROBE + 0..13: RT_INPUT a-n */
+/* sample i of gesture g (0: past its end); the pitch down (the throw) is the pitch up played backwards,
+ * then at rest (found by the patch's search) */
+static int gesture_sample(int g, int i, float acc[3]) {
+    const Sample *s = NULL;
+    if (g == G_SWING && i < N(g_swing)) s = &g_swing[i];
+    else if (g == G_SHAKE && i < N(g_shake)) s = &g_shake[i];
+    else if (g == G_PITCH_UP && i < N(g_pitch_up)) s = &g_pitch_up[i];
+    else if (g == G_PITCH_DOWN && i < 18) { static const Sample rest = REST; s = i < 14 ? &g_pitch_up[13 - i] : &rest; }   /* the windup backwards */
+    if (!s) return 0;
+    acc[0] = s->x / 100.0f; acc[1] = s->y / 100.0f; acc[2] = s->z / 100.0f;   /* (x100 again below) */
+    return 1;
+}
+#undef N
+void wpad_start_swing(void) { Swing *w = &sw[wpad_channel_of(0) & 3]; w->t = 1; w->gesture = G_SWING; }
 void wpad_start_gesture(int g) { Swing *w = &sw[wpad_channel_of(0) & 3]; w->t = 1; w->gesture = g; }
-/* the accelerometer this retrace (g): the resting pose plus the gesture being played, if any */
+/* the accelerometer this retrace (g): the resting pose, or the gesture being played */
 static void motion(Swing *s, const float rest[3], float acc[3]) {
     acc[0] = rest[0]; acc[1] = rest[1]; acc[2] = rest[2];
     if (!s->t) return;
     int i = s->t - 1;
-    if (s->gesture == 0) {
-        acc[0] += swing_x[i]; acc[1] += swing_y[i]; acc[2] += swing_z[i] - 1.0f;
-    } else if (s->gesture >= 3) {   /* probe: a 3 g bell-shaped burst along one sign combination of x, y, z */
+    if (s->gesture >= G_PROBE) {   /* probe: a 3 g bell-shaped burst along one sign combination of x, y, z */
         static const float bell[] = {0.2f, 0.5f, 0.8f, 1.0f, 1.0f, 0.8f, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        int m = s->gesture - 3;
+        int m = s->gesture - G_PROBE;
         float b = 3.0f * bell[i];
         if (m < 8) {   /* a-h: diagonals */
             acc[0] += m & 1 ? -b : b; acc[1] += m & 2 ? -b : b; acc[2] += m & 4 ? -b : b;
         } else {       /* i-n: +x -x +y -y +z -z */
             acc[(m - 8) / 2] += (m - 8) & 1 ? -b : b;
         }
-    } else {
-        float sz = s->gesture == 1 ? 1.0f : -1.0f;
-        acc[1] += throw_y[i]; acc[2] += sz * throw_z[i];
+        if (++s->t > (int)(sizeof bell / sizeof *bell)) s->t = 0;
+        return;
     }
-    if (++s->t > SWING_N) s->t = 0;
+    if (!gesture_sample(s->gesture, i, acc)) { s->t = 0; return; }
+    s->t++;
 }
 
 static float clamp1(float v) { return v < -1 ? -1 : v > 1 ? 1 : v; }
+
+/* accelerometer samples per retrace at 200 Hz: 3, 3, 4, ... (10 every 3 retraces) */
+static int samples_this_retrace(void) { return (int)((ticks + 1) * 10 / 3 - ticks * 10 / 3); }
+static u8 cur_sample[4];   /* which of a channel's samples WPADRead gives (wpad_tick sets it per sampling callback) */
 
 /* player pl's remote (on channel ch) this retrace, as the game will read it */
 static float pptr[4][2];   /* pointers of players without the mouse */
@@ -170,14 +193,17 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
         ny = V(NC_DOWN) - V(NC_UP);
         pdx = V(WM_POINT_RIGHT) - V(WM_POINT_LEFT);
         pdy = V(WM_POINT_DOWN) - V(WM_POINT_UP);
-        /* motions while held: a sideways swing, an overhand swing down (the throw shape the pitching
-         * matcher wants: once to pull up, again to throw), a shake */
-        static u8 was[4][3];
-        int m[3] = {H(WM_SWING), H(WM_THROW), H(WM_SHAKE)};
-        for (int k = 0; k < 3; k++) {
-            if (m[k]) { shake = 1; gesture = k == 1 ? 1 : 0; }   /* again and again while held */
+        /* motions (as the Super Sluggers Patch does them): swing, pitch up and pitch down play once per
+         * press (one pressed while another plays goes next); shake goes on while held */
+        static u8 was[4][4];
+        static s8 next[4] = {-1, -1, -1, -1};
+        int m[4] = {H(WM_SWING), H(WM_SHAKE), H(WM_PITCH_UP), H(WM_THROW)};
+        static const int gid[4] = {G_SWING, G_SHAKE, G_PITCH_UP, G_PITCH_DOWN};
+        for (int k = 0; k < 4; k++) {
+            if (m[k] && (!was[pl][k] || gid[k] == G_SHAKE)) next[pl] = (s8)gid[k];
             was[pl][k] = (u8)m[k];
         }
+        if (next[pl] >= 0 && !sw[ch].t) { shake = 1; gesture = next[pl]; next[pl] = -1; }
         /* tilt: gravity turned toward the tilted axis, up to 90 degrees */
         float tx = clamp1(V(WM_TILT_RIGHT) - V(WM_TILT_LEFT)), ty = clamp1(V(WM_TILT_UP) - V(WM_TILT_DOWN));
         rest[0] = sinf(tx * 1.5708f); rest[1] = sinf(ty * 1.5708f);
@@ -205,15 +231,25 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
         if (g_wm.nunchuk) { nx += g_wm.nc_x; ny += g_wm.nc_y; nc |= g_wm.nc_c; nz |= g_wm.nc_z; }
     }
     if (shake && !sw[ch].t) { sw[ch].t = 1; sw[ch].gesture = gesture; }
+    /* the accelerometer at 200 Hz, as Dolphin's emulated remote reports it (the motions were recorded at
+     * that rate): 3 or 4 samples this retrace, each its own step of the motion */
+    int n = samples_this_retrace();
     float acc[3];
-    int t0 = sw[ch].t, g0 = sw[ch].gesture;
-    motion(&sw[ch], rest, acc);
-    if (ENV("RT_SWLOG") && t0) fprintf(stderr, "swing ch%d t%d g%d acc %.2f %.2f %.2f (tick %llu)\n", ch, t0, g0, acc[0], acc[1], acc[2], (unsigned long long)ticks);
-    if (pl == 0 && g_wm.present && g_wm.have_accel && !sw[ch].t) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
+    for (int i = 0; i < n; i++) {
+        int t0 = sw[ch].t, g0 = sw[ch].gesture;
+        motion(&sw[ch], rest, acc);
+        if (ENV("RT_SWLOG") && t0) fprintf(stderr, "swing ch%d t%d g%d acc %.2f %.2f %.2f (tick %llu.%d)\n", ch, t0, g0, acc[0], acc[1], acc[2], (unsigned long long)ticks, i);
+        if (pl == 0 && g_wm.present && g_wm.have_accel && !t0) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
+        for (int k = 0; k < 3; k++) f->accs[i][k] = (s16)(acc[k] * 100);
+    }
+    f->nacc = (u8)n;
     if (pl == 0) {   /* mods' input callbacks: player 1's remote as the game will read it (bindings, motion, pointer) */
         int nunchuk_now = nunchuk;
+        float was[3] = {acc[0], acc[1], acc[2]};
         mod_input_pad(&btn, acc, f, &nx, &ny, &nc, &nz, &nunchuk_now);
         nunchuk = nunchuk_now;
+        if (acc[0] != was[0] || acc[1] != was[1] || acc[2] != was[2])   /* a mod set the motion: all of this retrace */
+            for (int i = 0; i < n; i++) for (int k = 0; k < 3; k++) f->accs[i][k] = (s16)(acc[k] * 100);
         g_pad.acc_x = acc[0]; g_pad.acc_y = acc[1]; g_pad.acc_z = acc[2]; g_pad.swing_t = sw[ch].t;
     }
     for (int k = 0; k < 3; k++) f->acc[k] = (s16)(acc[k] * 100);
@@ -257,8 +293,12 @@ void wpad_tick(CPU *c) {
         }
     }
     for (int ch = 0; ch < 4; ch++)
-        if (sampling_cb[ch] && (g_wii[ch].flags & WF_PRESENT))
-            guest_call(c, sampling_cb[ch], (u32)ch, 0);
+        if (sampling_cb[ch] && (g_wii[ch].flags & WF_PRESENT)) {
+            /* KPAD's callback takes one sample per call into its own ring (16 deep); one call per sample */
+            int n = g_wii[ch].nacc ? g_wii[ch].nacc : 1;
+            for (int i = 0; i < n; i++) { cur_sample[ch] = (u8)i; guest_call(c, sampling_cb[ch], (u32)ch, 0); }
+        }
+    for (int ch = 0; ch < 4; ch++) cur_sample[ch] = g_wii[ch].nacc ? (u8)(g_wii[ch].nacc - 1) : 0;   /* direct reads: the latest */
 }
 
 HLE(WPADInit) { (void)c; }
@@ -339,9 +379,10 @@ HLE(WPADRead) {
     if (ch < 0 || ch > 3 || !(g_wii[ch].flags & WF_PRESENT)) { mw8(st + 0x29, (u8)-1); return; }
     const WiiFrame *f = &g_wii[ch];
     mw16(st + 0x0, f->buttons);
-    mw16(st + 0x2, (u16)f->acc[0]);
-    mw16(st + 0x4, (u16)f->acc[1]);
-    mw16(st + 0x6, (u16)f->acc[2]);
+    const s16 *acc = f->nacc ? f->accs[cur_sample[ch] < f->nacc ? cur_sample[ch] : f->nacc - 1] : f->acc;
+    mw16(st + 0x2, (u16)acc[0]);
+    mw16(st + 0x4, (u16)acc[1]);
+    mw16(st + 0x6, (u16)acc[2]);
     if (f->flags & WF_RAWIR) {   /* a real remote's camera */
         for (int k = 0; k < 4; k++) {
             if (f->dot[k][0] >= 1023) continue;

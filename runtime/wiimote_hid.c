@@ -38,6 +38,8 @@ typedef struct {
     /* state (under lock) */
     u16 buttons;
     u16 acc[3];               /* raw 10-bit */
+    u16 q[8][3];              /* every accelerometer sample since the last retrace (the game takes them all) */
+    int nq;
     u16 dot[4][2];
     int ext;                  /* 1: Nunchuk */
     u8 ncraw[6];
@@ -185,6 +187,8 @@ static void parse(Remote *r, const u8 *d, int n) {
             r->acc[0] = (u16)(d[3] << 2 | ((d[1] >> 5) & 3));
             r->acc[1] = (u16)(d[4] << 2 | ((d[2] >> 4) & 2));
             r->acc[2] = (u16)(d[5] << 2 | ((d[2] >> 5) & 2));
+            if (r->nq == 8) { memmove(r->q, r->q + 1, sizeof r->q - sizeof *r->q); r->nq--; }
+            memcpy(r->q[r->nq++], r->acc, sizeof r->acc);
             for (int p = 0; p < 2; p++) {   /* two points per 5 bytes */
                 const u8 *q = d + 6 + 5 * p;
                 r->dot[2 * p][0] = (u16)(q[0] | ((q[2] >> 4) & 3) << 8);
@@ -304,11 +308,15 @@ int wiimote_hid_frame(int idx, WiiFrame *f) {
     EnterCriticalSection(&r->lock);
     f->buttons = r->buttons;
     /* accelerometer: (raw - zero) per (one g - zero), in WPAD's ~100 per g */
+    int first = r->nq > 4 ? r->nq - 4 : 0;   /* the newest four at most */
+    f->nacc = (u8)(r->nq - first);
     for (int k = 0; k < 3; k++) {
         int zero = r->have_cal ? r->cal_zero[k] << 2 : 0x200, one = r->have_cal ? r->cal_one[k] << 2 : 0x268;
         int span = one - zero ? one - zero : 1;
         f->acc[k] = (s16)((r->acc[k] - zero) * 100 / span);
+        for (int i = first; i < r->nq; i++) f->accs[i - first][k] = (s16)((r->q[i][k] - zero) * 100 / span);
     }
+    r->nq = 0;
     f->flags |= WF_RAWIR;
     int seen = 0;
     for (int k = 0; k < 4; k++) {

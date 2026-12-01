@@ -126,6 +126,7 @@ void riivo_memory(void) {
         if (m / 2 + 1 > max) max = m / 2 + 1;
     }
     u8 *v = malloc(max), *o = malloc(max);
+    int ninsn = 0;   /* patches into the game's instructions */
     for (int k = 0; k < nlines; k++) {
         Line *l = &lines[k];
         if (l->kind == 'm') {
@@ -138,8 +139,7 @@ void riivo_memory(void) {
             }
             note(at, n);
             memcpy(MEM + at, v, n);
-            if (rt_is_text(at)) fprintf(stderr, "riivolution: memory patch at %08X changes the game's instructions%s\n", at,
-                                         ENV("RT_CODES_BUILD") ? "" : " (works in the codes build)");
+            if (rt_is_text(at)) ninsn++;
         } else if (l->kind == 's') {
             int n = hexbytes(l->a, v, (int)max), on = hexbytes(l->b, o, (int)max), align = atoi(l->c);
             if (align < 1) align = 1;
@@ -154,6 +154,8 @@ void riivo_memory(void) {
     }
     free(v);
     free(o);
+    if (ninsn) fprintf(stderr, "riivolution: %d memory patches change the game's instructions%s\n", ninsn,
+                       ENV("RT_CODES_BUILD") ? "" : " (they work in the codes build)");
 }
 
 /* `mss --check-patches <list>`: for the launcher, "rebuild" if the patches change instructions this build

@@ -416,7 +416,7 @@ class Launcher : Form {
     void LoadActions() {
         string output = "";
         try {
-            var psi = new ProcessStartInfo(Game, "--list-actions") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(Game, "--list-actions") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = false };
             using (var p = Process.Start(psi)) { output = p.StandardOutput.ReadToEnd(); p.WaitForExit(); }
         } catch (Exception ex) {
             MessageBox.Show("Couldn't run mss.exe next to the launcher:\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -439,7 +439,7 @@ class Launcher : Form {
     // the controllers the game sees, in the order "Controller 1-4" mean (mss.exe --list-pads)
     void LoadPads() {
         try {
-            var psi = new ProcessStartInfo(Game, "--list-pads") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(Game, "--list-pads") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = false };
             using (var pr = Process.Start(psi)) {
                 foreach (string line in pr.StandardOutput.ReadToEnd().Split('\n')) {
                     string[] f = line.TrimEnd('\r').Split('\t');
@@ -863,7 +863,7 @@ class Launcher : Form {
     Dictionary<string, string> CheckCodes() {
         var r = new Dictionary<string, string>();
         try {
-            var psi = new ProcessStartInfo(File.Exists(GeckoGame) ? GeckoGame : Game, "--check-codes") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(File.Exists(GeckoGame) ? GeckoGame : Game, "--check-codes") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = false };
             using (var pr = Process.Start(psi)) {
                 foreach (string line in pr.StandardOutput.ReadToEnd().Split('\n')) {
                     string[] f = line.TrimEnd('\r').Split('\t');
@@ -1234,7 +1234,7 @@ class Launcher : Form {
         string exe = File.Exists(GeckoGame) ? GeckoGame : Game;
         string kind = "";
         try {
-            var psi = new ProcessStartInfo(exe, "--check-patches \"" + RiivoList + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(exe, "--check-patches \"" + RiivoList + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = false };
             using (var pr = Process.Start(psi)) { kind = pr.StandardOutput.ReadToEnd().Trim(); pr.WaitForExit(); }
         } catch (Exception) { }
         if (kind == "rebuild" && !OfferRebuild("These patches change the game's instructions, so they need to be built into the codes build " +

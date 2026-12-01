@@ -123,9 +123,9 @@ the game was compiled ahead of time and changing instructions in memory doesn't 
 
 ## Riivolution patches
 
-Riivolution mods work too. Press **Open Riivolution folder** on the **Riivolution** tab and copy the mod
-in the way it would go on an SD card: its XML into the `riivolution` folder, and its other folders next
-to that. The tab lists each patch's options. Pick what you want and press **Play with patches** (**Play**
+Riivolution mods work too. Press **Open Riivolution folder** on the **Riivolution** tab (it opens
+`build\sd`, which stands in for the SD card) and copy the mod in the way it would go on an SD card: its
+XML into the `riivolution` folder, and its other folders next to that. The tab lists each patch's options. Pick what you want and press **Play with patches** (**Play**
 still starts the game without them).
 
 Replaced and added files, memory patches and a separate save all work. Patches that change the game's

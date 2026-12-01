@@ -1,6 +1,6 @@
 /* Riivolution patches: replaced and added disc files, memory patches, a separate save.
  *
- * The launcher reads Riivolution XMLs (%APPDATA%\mss-recomp\sd\riivolution\*.xml, the SD card's layout),
+ * The launcher reads Riivolution XMLs (build\sd\riivolution\*.xml, the SD card's layout),
  * applies the options chosen on its Riivolution tab and writes the result as a plain list, which the
  * game gets in RT_RIIVOLUTION. One patch per line, fields separated by '|':
  *

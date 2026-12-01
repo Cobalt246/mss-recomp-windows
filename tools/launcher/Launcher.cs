@@ -1031,8 +1031,17 @@ class Launcher : Form {
 
     // ---------------------------------------------------------------- Riivolution patches
 
-    // the SD card, as Riivolution sees it: riivolution\*.xml and the patches' folders
-    string SdRoot { get { return Path.Combine(data, "sd"); } }
+    // the SD card, as Riivolution sees it (riivolution\*.xml and the patches' folders): build\sd, next to the
+    // game, so a build folder keeps everything with it
+    string SdRoot {
+        get {
+            string sd = Path.Combine(dir, "sd"), old = Path.Combine(data, "sd");
+            if (!Directory.Exists(sd) && Directory.Exists(old)) {   // where it used to be: move it here
+                try { Directory.Move(old, sd); } catch (Exception) { }
+            }
+            return sd;
+        }
+    }
     string RiivoList { get { return Path.Combine(data, "riivolution.txt"); } }   // the resolved patches (riivo.c; the build reads it too)
 
     class RiivoOption { public string Xml, Section, Name, Key; public List<KeyValuePair<string, XmlElement>> Choices = new List<KeyValuePair<string, XmlElement>>(); public int Default; public ComboBox Box; }
@@ -1193,7 +1202,7 @@ class Launcher : Form {
         LoadRiivo();
         var page = new TabPage("Riivolution");
         var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
-            "Riivolution patches, as on a Wii: the Riivolution folder stands in for the SD card (riivolution\\*.xml and the " +
+            "Riivolution patches, as on a Wii: the Riivolution folder (build\\sd) stands in for the SD card (riivolution\\*.xml and the " +
             "patches' own folders). Pick options, then Play with patches; Play starts the game without them. Patches that change " +
             "the game's instructions need \"Rebuild with codes\" once, like Gecko codes." };
         riivoPanel = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8, 0, 8, 0) };

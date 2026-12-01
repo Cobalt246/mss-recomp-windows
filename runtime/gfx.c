@@ -766,15 +766,20 @@ typedef struct {
     int uidx;             /* uniform block (frame's list) */
     u32 a, b, n;          /* TRIS: vstart, istart, indices; ARRAYS: first, -, count */
     u32 key;
+    u64 texrows;          /* matrix rows the draw uses as texture matrices (never blended) */
     u32 cmd; int sx, sy, sw, sh, tw, th; GLuint ctex;              /* COPY */
     int cx, cy, cw, ch; u8 cmask[4], zmask; float cc[4]; double cz; /* CLEAR */
 } Op;
-typedef struct { Op *ops; int nops, cap; Uniforms *us; int nus, ucap; int adv, valid; } RecFrame;
+/* textures this frame renders into (EFB copies): what they held before its first copy and at its end,
+ * so a replay starts from the first and leaves the second (a frame can use a copy made by the one
+ * before, as the crowd does, before making its own) */
+typedef struct { GLuint tex, pre, post; int pw, ph, fw, fh; } Snap;
+typedef struct { Op *ops; int nops, cap; Uniforms *us; int nus, ucap; int adv, valid; Snap *snaps; int nsnaps, scap; } RecFrame;
 static RecFrame rec[2];
 static int rec_cur, interp_on = -1, replaying;
 static int cur_uidx = -1;
 static Uniforms last_up;
-static struct { GLuint prog, tex[8]; u8 tmask; u32 st[6]; int uidx; } bstate;   /* the batch being built */
+static struct { GLuint prog, tex[8]; u8 tmask; u32 st[6]; int uidx; u64 texrows; } bstate;   /* the batch being built */
 
 static int interp_enabled(void) {
     if (interp_on < 0) interp_on = ENV("RT_INTERP") && atoi(ENV("RT_INTERP")) != 0;
@@ -817,6 +822,7 @@ static void rec_batch_begin(GLuint prog, u8 tmask, const GLuint *bound) {
     for (int m = 0; m < 8; m++) bstate.tex[m] = tmask >> m & 1 ? bound[m] : 0;
     rec_state(bstate.st);
     bstate.uidx = cur_uidx;
+    bstate.texrows = 0;
 }
 static void rec_draw(int kind, int mode, u32 a, u32 b, u32 n) {
     Op *o = rec_op(kind);
@@ -825,7 +831,40 @@ static void rec_draw(int kind, int mode, u32 a, u32 b, u32 n) {
     memcpy(o->tex, bstate.tex, sizeof o->tex);
     memcpy(o->st, bstate.st, sizeof o->st);
     o->uidx = bstate.uidx; o->a = a; o->b = b; o->n = n;
+    o->texrows = bstate.texrows;
     o->key = op_key(o);
+    bstate.texrows = 0;
+}
+static GLuint snap_rfbo, snap_dfbo;
+static void tex_storage(GLuint t, int w, int h) {
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+}
+static void tex_blit(GLuint src, GLuint dst, int w, int h) {   /* dst must already have w x h storage */
+    if (!snap_rfbo) { glGenFramebuffers(1, &snap_rfbo); glGenFramebuffers(1, &snap_dfbo); }
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, snap_rfbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, src, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snap_dfbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst, 0);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
+}
+/* before an EFB copy into tex (w x h now, 0: no picture yet): keep what it holds, the first time this frame */
+static void snap_before_copy(GLuint tex, int w, int h, int nw, int nh) {
+    if (replaying || !interp_enabled()) return;
+    RecFrame *f = &rec[rec_cur];
+    for (int i = 0; i < f->nsnaps; i++) if (f->snaps[i].tex == tex) { f->snaps[i].fw = nw; f->snaps[i].fh = nh; return; }
+    if (f->nsnaps == f->scap) {
+        int old = f->scap;
+        f->scap = f->scap ? f->scap * 2 : 16;
+        f->snaps = realloc(f->snaps, (size_t)f->scap * sizeof *f->snaps);
+        memset(f->snaps + old, 0, (size_t)(f->scap - old) * sizeof *f->snaps);   /* (pre/post textures are kept for reuse) */
+    }
+    Snap *sn = &f->snaps[f->nsnaps++];
+    if (!sn->pre) { glGenTextures(1, &sn->pre); glGenTextures(1, &sn->post); }
+    sn->tex = tex; sn->pw = w; sn->ph = h; sn->fw = nw; sn->fh = nh;
+    if (w > 0 && h > 0) { tex_storage(sn->pre, w, h); tex_blit(tex, sn->pre, w, h); }
 }
 
 /* ---- dynamic aspect (see aspect.c). The projection for the current draw is adapted to the surface
@@ -1002,7 +1041,13 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
     /* append vertices */
     ring_room(n, n * 3);
     u32 base = nbv;
+    g_texrows = 0;   /* the texture matrices this draw uses: the defaults for its texgens, plus per-vertex ones (fill) */
+    for (int t = 0; t < ntg; t++) {
+        u32 m = t < 4 ? (g_gpu.cp[0x30] >> (6 + 6 * t)) & 63 : (g_gpu.cp[0x40] >> (6 * (t - 4))) & 63;
+        g_texrows |= 7ull << m;
+    }
     fill(&bverts[base], n, ctx);
+    bstate.texrows |= g_texrows;
     nbv += n;
     switch (prim) {
     case 0: case 1:   /* quads */
@@ -1184,40 +1229,68 @@ static void unhold_frame(void) {   /* held texture -> EFB (the game may draw on 
     glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
 }
 
-/* the previous frame's partner of each op of this one: same key, same occurrence */
+/* the previous frame's partner of each op of this one: among the ops with the same key (program,
+ * textures, size) not taken yet, the one whose position matrices are closest. Pairing in order goes
+ * wrong where look-alike draws (the crowd) come and go between frames. */
 #define MH 16384
-static struct { u32 key, occ; int idx; } mh[MH];
-static int mh_count[MH];
-static int *partner;
-static int partner_cap;
+static int mh_head[MH], *mh_next, *partner, *taken;
+static int match_cap;
+static float pmtx_dist(const Uniforms *a, const Uniforms *b) {
+    float d = 0;
+    for (int r = 0; r < 64; r++)
+        for (int k = 0; k < 4; k++) d += fabsf(a->pmtx[r][k] - b->pmtx[r][k]);
+    return d;
+}
 static void match_ops(const RecFrame *cf, const RecFrame *pf) {
-    if (partner_cap < cf->nops) { partner_cap = cf->nops * 2; partner = realloc(partner, (size_t)partner_cap * sizeof *partner); }
-    memset(mh, 0, sizeof mh);
-    memset(mh_count, 0, sizeof mh_count);
-    for (int i = 0; i < pf->nops; i++) {
-        u32 k = pf->ops[i].key, occ = (u32)mh_count[k & (MH - 1)]++;   /* (shared counters on collisions: fine) */
-        for (u32 j = (k * 31 + occ) & (MH - 1), t = 0; t < MH; j = (j + 1) & (MH - 1), t++)
-            if (!mh[j].idx) { mh[j].key = k; mh[j].occ = occ; mh[j].idx = i + 1; break; }
+    int need = cf->nops > pf->nops ? cf->nops : pf->nops;
+    if (match_cap < need) {
+        match_cap = need * 2;
+        mh_next = realloc(mh_next, (size_t)match_cap * sizeof *mh_next);
+        partner = realloc(partner, (size_t)match_cap * sizeof *partner);
+        taken = realloc(taken, (size_t)match_cap * sizeof *taken);
     }
-    memset(mh_count, 0, sizeof mh_count);
+    for (int i = 0; i < MH; i++) mh_head[i] = -1;
+    for (int i = pf->nops - 1; i >= 0; i--) {   /* chains in frame order */
+        u32 h = pf->ops[i].key & (MH - 1);
+        mh_next[i] = mh_head[h];
+        mh_head[h] = i;
+        taken[i] = 0;
+    }
     for (int i = 0; i < cf->nops; i++) {
-        u32 k = cf->ops[i].key, occ = (u32)mh_count[k & (MH - 1)]++;
+        const Op *o = &cf->ops[i];
         partner[i] = -1;
-        for (u32 j = (k * 31 + occ) & (MH - 1), t = 0; t < MH && mh[j].idx; j = (j + 1) & (MH - 1), t++)
-            if (mh[j].key == k && mh[j].occ == occ) { partner[i] = mh[j].idx - 1; break; }
+        if (o->kind != OP_TRIS && o->kind != OP_ARRAYS) continue;
+        float best = 1e30f;
+        int scanned = 0;
+        for (int j = mh_head[o->key & (MH - 1)]; j >= 0 && scanned < 96; j = mh_next[j]) {
+            const Op *q = &pf->ops[j];
+            if (taken[j] || q->key != o->key) continue;
+            scanned++;
+            float d = o->uidx >= 0 && q->uidx >= 0 ? pmtx_dist(&cf->us[o->uidx], &pf->us[q->uidx]) : 0;
+            if (d < best) { best = d; partner[i] = j; if (d == 0) break; }
+        }
+        if (partner[i] >= 0) taken[partner[i]] = 1;
     }
 }
 
 /* a uniform block between two frames' (t = 0: the previous one, 1: this one); 0 when the matrices
  * jumped (a camera cut, something teleported): then this frame's is used as it is */
-static int lerp_uniforms(Uniforms *out, const Uniforms *p, const Uniforms *c, float t) {
+static int lerp_uniforms(Uniforms *out, const Uniforms *p, const Uniforms *c, float t, u64 texrows) {
     float d = 0, m = 0;
     for (int r = 0; r < 64; r++)
         for (int k = 0; k < 4; k++) { d += fabsf(c->pmtx[r][k] - p->pmtx[r][k]); m += fabsf(c->pmtx[r][k]); }
     if (d > 0.25f * m + 1e-3f) return 0;
     *out = *c;
 #define L(f) (p->f + (c->f - p->f) * t)
-    for (int r = 0; r < 64; r++) for (int k = 0; k < 4; k++) out->pmtx[r][k] = L(pmtx[r][k]);
+    /* row by row: GX keeps texture matrices in the same memory, and a sprite-sheet animation (the
+     * crowd) moves one to another cell in a single step; a row that jumped takes the new value */
+    for (int r = 0; r < 64; r++) {
+        if (texrows >> r & 1) continue;   /* a texture matrix: a sprite-sheet step must not be blended */
+        float dr = 0, mr = 0;
+        for (int k = 0; k < 4; k++) { dr += fabsf(c->pmtx[r][k] - p->pmtx[r][k]); mr += fabsf(c->pmtx[r][k]); }
+        if (dr > 0.2f * mr + 1e-4f) continue;
+        for (int k = 0; k < 4; k++) out->pmtx[r][k] = L(pmtx[r][k]);
+    }
     for (int r = 0; r < 32; r++) for (int k = 0; k < 4; k++) out->nmtx[r][k] = L(nmtx[r][k]);
     for (int k = 0; k < 4; k++) out->proj[0][k] = L(proj[0][k]);
     out->proj[1][0] = L(proj[1][0]); out->proj[1][1] = L(proj[1][1]);
@@ -1242,6 +1315,7 @@ static void replay(const RecFrame *cf, const RecFrame *pf, float t) {
     glBindFramebuffer(GL_FRAMEBUFFER, efb_fbo);
     glViewport(0, 0, EW, EH);
     int last_c = -2, last_p = -2;
+    u64 last_rows = 0;
     static Uniforms lu;
     lerped_ops = 0;
     for (int i = 0; i < cf->nops; i++) {
@@ -1253,11 +1327,11 @@ static void replay(const RecFrame *cf, const RecFrame *pf, float t) {
             set_bp_state(o->st);
             apply_state();
             int pu = partner[i] >= 0 ? pf->ops[partner[i]].uidx : -1;
-            if (o->uidx >= 0 && (o->uidx != last_c || pu != last_p)) {
+            if (o->uidx >= 0 && (o->uidx != last_c || pu != last_p || o->texrows != last_rows)) {
                 const Uniforms *cu = &cf->us[o->uidx];
-                if (pu >= 0 && lerp_uniforms(&lu, &pf->us[pu], cu, t)) { upload_uniforms(&lu); lerped_ops++; }
+                if (pu >= 0 && lerp_uniforms(&lu, &pf->us[pu], cu, t, o->texrows)) { upload_uniforms(&lu); lerped_ops++; }
                 else upload_uniforms(cu);
-                last_c = o->uidx; last_p = pu;
+                last_c = o->uidx; last_p = pu; last_rows = o->texrows;
             }
             glBindVertexArray(vao);
             if (o->kind == OP_TRIS) glDrawElementsBaseVertex(GL_TRIANGLES, (GLsizei)o->n, GL_UNSIGNED_INT, (void *)((size_t)o->b * 4), (GLint)o->a);
@@ -1329,7 +1403,16 @@ static void interp_frame_end(int sx, int sy, int sw, int sh) {
     RecFrame *cf = &rec[rec_cur], *pf = &rec[rec_cur ^ 1];
     int ok = pf->valid && cf->adv < 4 && pf->adv < 4 && cf->nops && pf->nops;
     if (ok) {
-        replay(cf, pf, 0.5f);
+        for (int i = 0; i < cf->nsnaps; i++) {   /* render targets: as the frame left them, then as it found them */
+            Snap *sn = &cf->snaps[i];
+            tex_storage(sn->post, sn->fw, sn->fh); tex_blit(sn->tex, sn->post, sn->fw, sn->fh);
+            if (sn->pw > 0) { tex_storage(sn->tex, sn->pw, sn->ph); tex_blit(sn->pre, sn->tex, sn->pw, sn->ph); }
+        }
+        replay(cf, pf, ENV("RT_INTERP_T") ? (float)atof(ENV("RT_INTERP_T")) : 0.5f);   /* (RT_INTERP_T: testing) */
+        for (int i = 0; i < cf->nsnaps; i++) {   /* and back to how the frame left them */
+            Snap *sn = &cf->snaps[i];
+            tex_storage(sn->tex, sn->fw, sn->fh); tex_blit(sn->post, sn->tex, sn->fw, sn->fh);
+        }
         const char *dir = ENV("RT_INTERP_DUMP");   /* the in-between pictures, as frame_<N>.ppm (between N-1 and N), */
         long long f = (long long)g_gpu.frames;     /* in RT_FRAMES_FROM..RT_FRAMES_TO */
         if (dir && f >= (ENV("RT_FRAMES_FROM") ? atoll(ENV("RT_FRAMES_FROM")) : 0) && f <= (ENV("RT_FRAMES_TO") ? atoll(ENV("RT_FRAMES_TO")) : 1LL << 40)) {
@@ -1359,7 +1442,7 @@ static void interp_frame_end(int sx, int sy, int sw, int sh) {
     cf->valid = 1;
     rec_cur ^= 1;
     RecFrame *nf = &rec[rec_cur];
-    nf->nops = nf->nus = nf->adv = 0;
+    nf->nops = nf->nus = nf->adv = nf->nsnaps = 0;
     nf->valid = 0;
     interp_note_uniforms(&last_up);
 }
@@ -1554,11 +1637,16 @@ void gfx_efb_copy(u32 cmd) {
                     sx, sy, sw, sh, dst, (((cmd >> 3) & 15) / 2 + (((cmd >> 3) & 1) * 8)), (cmd >> 15) & 1 ? "(I)" : "", half, clear, g_gpu.bp[0x43] & 7);
         int tw = half ? (sw + 1) / 2 : sw, th = half ? (sh + 1) / 2 : sh;
         TexEntry *e = tex_find_efb(dst);
+        int had = e != NULL;
         if (!e) {
             e = tex_add(dst);
             glGenTextures(1, &e->tex);
         }
         if (e) {
+            {
+                int ptw = (int)lroundf(tw * SX); if (ptw < 1) ptw = 1;
+                snap_before_copy(e->tex, had ? (int)lroundf(e->w * SX) : 0, had ? (int)e->h * S : 0, ptw, th * S);
+            }
             e->addr = dst; e->w = tw; e->h = th; e->efb = 1; e->mode0 = 0; e->src_w = (u16)sw; e->src_h = (u16)sh;
             g_gpu.efb_gen++;
             glBindTexture(GL_TEXTURE_2D, e->tex);

@@ -28,6 +28,9 @@ typedef struct {
 } GLVertex;
 typedef void (*VertexFill)(GLVertex *out, u32 n, void *ctx);
 
+/* matrix rows used as texture matrices by the vertices decoded since the renderer last cleared it
+ * (frame interpolation leaves those unblended) */
+extern u64 g_texrows;
 void gpu_init(void);
 void gpu_start(void);     /* renderer on its own thread (or inline when deterministic) */
 void gpu_publish(void);   /* game thread: hand staged FIFO bytes to the GPU thread */

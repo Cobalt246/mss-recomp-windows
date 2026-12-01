@@ -374,7 +374,7 @@ class Launcher : Form {
     List<string> padNames = new List<string>();
     static readonly string[] MODES = { "off", "wiimote", "real" };
     static readonly string[] MODE_LABELS = { "Not playing", "Emulated Wii Remote", "Real Wii Remote" };
-    CheckBox fullscreen, aspect43, showLog, rumble, texPacks, texDump, unlockAll;
+    CheckBox fullscreen, aspect43, interp, showLog, rumble, texPacks, texDump, unlockAll;
     ComboBox scale;
 
     Launcher() {
@@ -665,6 +665,7 @@ class Launcher : Form {
     void SaveOptions() {
         options["fullscreen"] = fullscreen.Checked ? "1" : "0";
         options["aspect43"] = aspect43.Checked ? "1" : "0";
+        options["interp"] = interp.Checked ? "1" : "0";
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
@@ -688,6 +689,8 @@ class Launcher : Form {
         string sc = Opt("scale", "auto");
         int si;
         scale.SelectedIndex = int.TryParse(sc, out si) && si >= 1 && si <= 6 ? si : 0;
+        // frame interpolation (gfx.c): an in-between frame from each pair of the game's 60, for 120 Hz screens
+        interp = new CheckBox { Text = "120 FPS Interpolation (Experimental)", AutoSize = true, Checked = Opt("interp", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
         texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
         rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
@@ -706,7 +709,7 @@ class Launcher : Form {
         var picture = new Button { Text = "Save file picture...", AutoSize = true };
         picture.Click += (s, e) => { using (var d = new PictureDialog(data)) d.ShowDialog(this); };
         folders.Controls.AddRange(new Control[] { saves, picture, mods, textures, log });
-        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, texPacks, texDump, rumble, unlockAll, showLog, folders });
+        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, interp, texPacks, texDump, rumble, unlockAll, showLog, folders });
         page.Controls.Add(p);
         return page;
     }
@@ -1078,6 +1081,7 @@ class Launcher : Form {
         var psi = new ProcessStartInfo(exe ?? Game) { UseShellExecute = false, WorkingDirectory = dir };
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
+        if (interp.Checked) psi.EnvironmentVariables["RT_INTERP"] = "1";
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";

@@ -30,6 +30,8 @@ const char *plat_dlerror(void);
 
 /* rename, replacing an existing destination (POSIX rename semantics; Windows rename() refuses) */
 int plat_rename(const char *from, const char *to);
+void plat_mkdirs(const char *path);                       /* a folder and its parents */
+void plat_copy_tree(const char *from, const char *to);    /* a folder and everything in it (existing files kept) */
 
 /* read `n` bytes at `off` of a read-only file opened with plat_open_ro; returns bytes read or -1 */
 intptr_t plat_open_ro(const char *path);   /* -1 on failure */

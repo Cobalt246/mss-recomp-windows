@@ -65,6 +65,11 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every chan
 /* mod.c: mods' input callbacks on player 1's remote (wpad.c) */
 void mod_input_pad(u16 *buttons, float acc[3], WiiFrame *f, float *nx, float *ny, int *nc, int *nz, int *nunchuk);
 int rt_is_text(u32 a);              /* runtime.c: inside the game's code (DOL text sections) */
+/* riivo.c: Riivolution patches (RT_RIIVOLUTION: the launcher's resolved list) */
+int riivo_active(void);
+int riivo_file(int i, const char **disc, const char **host, int *create);
+void riivo_memory(void);
+const char *riivo_save(const char *normal);
 /* controls.c */
 void controls_init(void);
 void gecko_tick(void);

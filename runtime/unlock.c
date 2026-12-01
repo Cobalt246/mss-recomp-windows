@@ -174,25 +174,6 @@ void unlock_picture_file(int file, const char *path) {
     fclose(f);
 }
 
-#ifdef _WIN32
-static void copy_tree(const char *from, const char *to) {
-    CreateDirectoryA(to, NULL);
-    char pat[700];
-    snprintf(pat, sizeof pat, "%s\\*", from);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..")) continue;
-        char a[700], b[700];
-        snprintf(a, sizeof a, "%s\\%s", from, fd.cFileName);
-        snprintf(b, sizeof b, "%s\\%s", to, fd.cFileName);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) copy_tree(a, b);
-        else CopyFileA(a, b, TRUE);
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
-}
-#endif
 
 /* the NAND folder for an unlocked game: nand-unlocked, started as a copy of nand */
 void unlock_nand_root(char *root, size_t n) {
@@ -202,7 +183,7 @@ void unlock_nand_root(char *root, size_t n) {
     struct stat st;
     if (stat(root, &st)) {
 #ifdef _WIN32
-        if (!stat(normal, &st)) copy_tree(normal, root);
+        if (!stat(normal, &st)) plat_copy_tree(normal, root);
 #endif
         fprintf(stderr, "unlock: new save folder %s\n", root);
     }

@@ -22,6 +22,7 @@ void hle_init(const char *disc_root) {
         mw32(0x80000034u, at);              /* arena hi ends below the FST */
         mw32(0x80003110u, at);
     }
+    riivo_memory();   /* Riivolution memory patches, on the loaded game */
 }
 
 void guest_call(CPU *c, u32 fn, u32 a0, u32 a1) {

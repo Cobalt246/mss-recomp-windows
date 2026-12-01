@@ -155,6 +155,7 @@ static int compiled(u32 a, u32 w, u32 orig) {
     for (u32 i = 0; i < g_npatch; i++) if (g_patch[i][0] == a && g_patch[i][1] == w) return 1;
     return 0;
 }
+int gecko_compiled(u32 a, u32 w, u32 orig) { return compiled(a, w, orig); }   /* (riivo.c too) */
 
 /* ---------------------------------------------------------------- the code handler */
 

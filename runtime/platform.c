@@ -61,6 +61,30 @@ const char *plat_dlerror(void) { return dl_err; }
 int plat_rename(const char *from, const char *to) {
     return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
 }
+void plat_mkdirs(const char *path) {
+    char tmp[700];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    for (char *p = tmp + 1; *p; p++)
+        if (*p == '/' || *p == '\\') { char c = *p; *p = 0; CreateDirectoryA(tmp, NULL); *p = c; }
+    CreateDirectoryA(tmp, NULL);
+}
+void plat_copy_tree(const char *from, const char *to) {
+    plat_mkdirs(to);
+    char pat[700];
+    snprintf(pat, sizeof pat, "%s\\*", from);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..")) continue;
+        char a[700], b[700];
+        snprintf(a, sizeof a, "%s\\%s", from, fd.cFileName);
+        snprintf(b, sizeof b, "%s\\%s", to, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) plat_copy_tree(a, b);
+        else CopyFileA(a, b, TRUE);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
 
 intptr_t plat_open_ro(const char *path) {
     HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -80,6 +104,7 @@ long long plat_pread(intptr_t fd, void *buf, size_t n, unsigned long long off) {
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 const char *plat_data_dir(void) {
     static char dir[512];
@@ -103,6 +128,19 @@ void *plat_dlsym(void *lib, const char *sym) { return dlsym(lib, sym); }
 const char *plat_dlerror(void) { return dlerror(); }
 
 int plat_rename(const char *from, const char *to) { return rename(from, to); }
+void plat_mkdirs(const char *path) {
+    char tmp[700];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    for (char *p = tmp + 1; *p; p++)
+        if (*p == '/') { *p = 0; mkdir(tmp, 0755); *p = '/'; }
+    mkdir(tmp, 0755);
+}
+void plat_copy_tree(const char *from, const char *to) {   /* (not needed on Linux yet) */
+    char cmd[1600];
+    plat_mkdirs(to);
+    snprintf(cmd, sizeof cmd, "cp -rn '%s'/. '%s'/", from, to);
+    if (system(cmd)) {}
+}
 intptr_t plat_open_ro(const char *path) { return open(path, O_RDONLY | O_CLOEXEC); }
 long long plat_pread(intptr_t fd, void *buf, size_t n, unsigned long long off) {
     for (;;) {   /* signals (profiler, timers) can interrupt a read */

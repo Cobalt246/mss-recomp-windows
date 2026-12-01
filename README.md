@@ -121,6 +121,17 @@ the game was compiled ahead of time and changing instructions in memory doesn't 
 
 `C0`, `C4` and `F2`/`F4` codes can't work in this port.
 
+## Riivolution patches
+
+Riivolution mods work too. Press **Open Riivolution folder** on the **Riivolution** tab and copy the mod
+in the way it would go on an SD card: its XML into the `riivolution` folder, and its other folders next
+to that. The tab lists each patch's options. Pick what you want and press **Play with patches** (**Play**
+still starts the game without them).
+
+Replaced and added files, memory patches and a separate save all work. Patches that change the game's
+instructions need **Rebuild with codes** once, the same as Gecko codes, and the launcher asks when that
+happens. Patches that write into part of a file (`offset=` on a `<file>`) aren't supported yet.
+
 ## Texture packs
 
 You can replace any of the game's textures with your own images, at any resolution. Put PNGs in

@@ -119,6 +119,10 @@ void ios_init(void) {
     if (r) snprintf(nand_root, sizeof nand_root, "%s", r);
     else if (unlock_on()) unlock_nand_root(nand_root, sizeof nand_root);   /* unlock.c: a separate, unlocked save */
     else snprintf(nand_root, sizeof nand_root, "%s/nand", plat_data_dir());
+    if (!r) {   /* a Riivolution patch with a save of its own (riivo.c) */
+        const char *rs = riivo_save(nand_root);
+        if (rs) snprintf(nand_root, sizeof nand_root, "%s", rs);
+    }
     char p[700];
     host_path("/shared2/sys", p, sizeof p);
     mkdirs(p);

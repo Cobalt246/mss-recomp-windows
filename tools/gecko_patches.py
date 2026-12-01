@@ -145,6 +145,41 @@ def main():
                     if w != text_word(wa) and (wa, w) not in seen:
                         seen.add((wa, w))
                         lines.append(f"{wa:08X} {w:08X}  # {name}\n")
+    # Riivolution memory patches into the code (the launcher's resolved list, riivo.c's format)
+    riivo = sys.argv[4] if len(sys.argv) > 4 else ""
+    if riivo and os.path.isfile(riivo):
+        seen = set()
+
+        def patch_bytes(addr, data):
+            image = {}
+            for k, b in enumerate(data):
+                p = ((addr + k) & 0x3FFFFFFF) | 0x80000000
+                wa = p & ~3
+                if text_word(wa) is None:
+                    continue
+                image.setdefault(wa, bytearray(struct.pack(">I", text_word(wa))))[p & 3] = b
+            for wa in sorted(image):
+                w = struct.unpack(">I", image[wa])[0]
+                if w != text_word(wa) and (wa, w) not in seen:
+                    seen.add((wa, w))
+                    lines.append(f"{wa:08X} {w:08X}  # Riivolution\n")
+
+        for l in open(riivo, encoding="utf-8", errors="replace"):
+            f = l.rstrip("\r\n").split("|")
+            try:
+                if f[0] == "memory" and len(f) >= 3:
+                    patch_bytes(int(f[1], 16) | 0x80000000, bytes.fromhex(f[2]))
+                elif f[0] == "search" and len(f) >= 4:
+                    val, orig, align = bytes.fromhex(f[1]), bytes.fromhex(f[2]), max(1, int(f[3] or "1"))
+                    for base, data in text:   # the first match, as the game does it (riivo.c)
+                        k = data.find(orig)
+                        while k >= 0 and (base + k) % align:
+                            k = data.find(orig, k + 1)
+                        if k >= 0:
+                            patch_bytes(base + k, val)
+                            break
+            except ValueError:
+                continue
     text_out = "".join(lines)
     if not os.path.isfile(out) or open(out).read() != text_out:
         with open(out, "w") as f:

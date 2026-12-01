@@ -14,6 +14,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using System.Xml;
 
 class ActionInfo {
     public string Id, Group, Label;
@@ -353,7 +354,9 @@ class Launcher : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     readonly string dir = AppDomain.CurrentDomain.BaseDirectory;
-    readonly string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "mss-recomp");
+    // the settings folder; MSS_DATA points the launcher at another one (for testing)
+    readonly string data = Environment.GetEnvironmentVariable("MSS_DATA") ??
+                           Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "mss-recomp");
     string Game { get { return Path.Combine(dir, "mss.exe"); } }
     // the codes build: the game with the instructions of Gecko codes compiled in (made by the build when a
     // code needs it); the normal game (mss.exe) stays as it is
@@ -394,6 +397,7 @@ class Launcher : Form {
         tabs.TabPages.Add(ControlsPage());
         tabs.TabPages.Add(GamePage());
         tabs.TabPages.Add(CheatsPage());
+        tabs.TabPages.Add(RiivolutionPage());
         tabs.TabPages.Add(NetplayPage());
 
         var play = new Button { Text = "Play", Font = new Font("Segoe UI", 12, FontStyle.Bold), Width = 160, Height = 44, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
@@ -1025,6 +1029,209 @@ class Launcher : Form {
         return null;
     }
 
+    // ---------------------------------------------------------------- Riivolution patches
+
+    // the SD card, as Riivolution sees it: riivolution\*.xml and the patches' folders
+    string SdRoot { get { return Path.Combine(data, "sd"); } }
+    string RiivoList { get { return Path.Combine(data, "riivolution.txt"); } }   // the resolved patches (riivo.c; the build reads it too)
+
+    class RiivoOption { public string Xml, Section, Name, Key; public List<KeyValuePair<string, XmlElement>> Choices = new List<KeyValuePair<string, XmlElement>>(); public int Default; public ComboBox Box; }
+    readonly List<RiivoOption> riivoOptions = new List<RiivoOption>();
+    readonly Dictionary<string, XmlDocument> riivoDocs = new Dictionary<string, XmlDocument>();
+    Panel riivoPanel;
+    Label riivoStatus;
+
+    // a Riivolution XML for this game? (no <id> at all, or one that matches RMBE01)
+    static bool RiivoForThisGame(XmlDocument d) {
+        var id = d.SelectSingleNode("/wiidisc/id") as XmlElement;
+        if (id == null) return true;
+        string g = id.GetAttribute("game");
+        if (g.Length > 0 && !"RMBE01".StartsWith(g, StringComparison.OrdinalIgnoreCase) && !g.StartsWith("RMB", StringComparison.OrdinalIgnoreCase)) return false;
+        var regions = id.SelectNodes("region");
+        if (regions.Count == 0) return true;
+        foreach (XmlElement r in regions) if (r.GetAttribute("type").Equals("E", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    void LoadRiivo() {
+        riivoOptions.Clear();
+        riivoDocs.Clear();
+        string dir = Path.Combine(SdRoot, "riivolution");
+        if (!Directory.Exists(dir)) return;
+        foreach (string f in Directory.GetFiles(dir, "*.xml")) {
+            var d = new XmlDocument();
+            try { d.Load(f); } catch (Exception) { continue; }
+            if (d.DocumentElement == null || d.DocumentElement.Name != "wiidisc" || !RiivoForThisGame(d)) continue;
+            string xn = Path.GetFileName(f);
+            riivoDocs[xn] = d;
+            foreach (XmlElement sec in d.SelectNodes("/wiidisc/options/section"))
+                foreach (XmlElement opt in sec.SelectNodes("option")) {
+                    var o = new RiivoOption { Xml = xn, Section = sec.GetAttribute("name"), Name = opt.GetAttribute("name") };
+                    o.Key = "riivo:" + xn + ":" + o.Section + ":" + (opt.GetAttribute("id").Length > 0 ? opt.GetAttribute("id") : o.Name);
+                    foreach (XmlElement ch in opt.SelectNodes("choice")) o.Choices.Add(new KeyValuePair<string, XmlElement>(ch.GetAttribute("name"), ch));
+                    int def;
+                    o.Default = int.TryParse(opt.GetAttribute("default"), out def) && def >= 0 && def <= o.Choices.Count ? def : 0;
+                    riivoOptions.Add(o);
+                }
+        }
+    }
+
+    void FillRiivo() {
+        riivoPanel.SuspendLayout();
+        riivoPanel.Controls.Clear();
+        var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Top };
+        string last = null;
+        foreach (var o in riivoOptions) {
+            string head = o.Xml + ": " + o.Section;
+            if (head != last) {
+                last = head;
+                var l = new Label { Text = o.Section + "  (" + o.Xml + ")", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 10, 3, 3) };
+                t.Controls.Add(l);
+                t.SetColumnSpan(l, 2);
+            }
+            t.Controls.Add(new Label { Text = o.Name, AutoSize = true, Margin = new Padding(12, 7, 3, 3) });
+            o.Box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+            o.Box.Items.Add("Disabled");
+            foreach (var ch in o.Choices) o.Box.Items.Add(ch.Key);
+            int sel;
+            o.Box.SelectedIndex = int.TryParse(Opt(o.Key, o.Default.ToString()), out sel) && sel >= 0 && sel <= o.Choices.Count ? sel : o.Default;
+            var oo = o;
+            o.Box.SelectedIndexChanged += (s, e) => { options[oo.Key] = oo.Box.SelectedIndex.ToString(); SaveOptions(); };
+            t.Controls.Add(o.Box);
+        }
+        if (riivoOptions.Count == 0)
+            t.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 10, 3, 3), Text =
+                "No Riivolution patches for this game yet. Open the Riivolution folder and copy a patch into it the way it goes " +
+                "on an SD card: the patch's XML into the riivolution folder, and its other folders next to that." });
+        riivoPanel.Controls.Add(t);
+        riivoPanel.ResumeLayout();
+    }
+
+    // the chosen options as the plain list the game reads (riivo.c); returns how many lines, -1 on a problem
+    int WriteRiivoList(out string problem) {
+        problem = null;
+        var lines = new List<string>();
+        foreach (var o in riivoOptions) {
+            int sel;   /* the box on the tab, or the saved choice */
+            if (o.Box != null) sel = o.Box.SelectedIndex;
+            else if (!int.TryParse(Opt(o.Key, o.Default.ToString()), out sel) || sel < 0 || sel > o.Choices.Count) sel = o.Default;
+            if (sel <= 0) continue;
+            var doc = riivoDocs[o.Xml];
+            var choice = o.Choices[sel - 1].Value;
+            var prm = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "__gameid", "RMB" }, { "__region", "E" }, { "__maker", "01" } };
+            foreach (XmlElement p in choice.SelectNodes("param")) prm[p.GetAttribute("name")] = p.GetAttribute("value");
+            foreach (XmlElement pref in choice.SelectNodes("patch")) {
+                var mine = new Dictionary<string, string>(prm, StringComparer.OrdinalIgnoreCase);
+                foreach (XmlElement p in pref.SelectNodes("param")) mine[p.GetAttribute("name")] = p.GetAttribute("value");
+                var patch = doc.SelectSingleNode("/wiidisc/patch[@id='" + pref.GetAttribute("id") + "']") as XmlElement;
+                if (patch == null) { problem = o.Xml + ": no patch called \"" + pref.GetAttribute("id") + "\""; continue; }
+                RiivoPatch(doc, patch, mine, lines, ref problem);
+            }
+        }
+        File.WriteAllLines(RiivoList, lines.ToArray());
+        return lines.Count;
+    }
+
+    static string Sub(string s, Dictionary<string, string> prm) {
+        foreach (var kv in prm) s = s.Replace("{$" + kv.Key + "}", kv.Value);
+        return s;
+    }
+
+    // a path on the SD card: absolute ("/...") or relative to the patch's root
+    string SdPath(string root, string p) {
+        string rel = p.StartsWith("/") ? p : (root.TrimEnd('/') + "/" + p);
+        return Path.GetFullPath(Path.Combine(SdRoot, rel.TrimStart('/').Replace('/', '\\')));
+    }
+
+    void RiivoPatch(XmlDocument doc, XmlElement patch, Dictionary<string, string> prm, List<string> lines, ref string problem) {
+        string root = patch.GetAttribute("root");
+        if (root.Length == 0) root = doc.DocumentElement.GetAttribute("root");
+        if (root.Length == 0) root = "/";
+        root = Sub(root, prm);
+        foreach (XmlNode n in patch.ChildNodes) {
+            var e = n as XmlElement;
+            if (e == null) continue;
+            Func<string, string> A = a => Sub(e.GetAttribute(a), prm);
+            bool create = A("create").Equals("true", StringComparison.OrdinalIgnoreCase);
+            switch (e.Name) {
+            case "file":
+                if (A("offset").Length > 0) { problem = "patches that write into part of a file (offset=) aren't supported yet"; break; }
+                lines.Add("file|" + A("disc") + "|" + SdPath(root, A("external")) + "|" + (create ? "1" : "0"));
+                break;
+            case "folder": {
+                string ext = SdPath(root, A("external")), disc = A("disc");
+                if (!Directory.Exists(ext)) { problem = "folder not found: " + ext; break; }
+                bool rec = !A("recursive").Equals("false", StringComparison.OrdinalIgnoreCase);
+                foreach (string f in Directory.GetFiles(ext, "*", rec ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)) {
+                    string rel = f.Substring(ext.Length).TrimStart('\\').Replace('\\', '/');
+                    string d = disc.Length == 0 ? Path.GetFileName(f) : disc.TrimEnd('/') + "/" + rel;   // no disc folder: by file name
+                    lines.Add("file|" + d + "|" + f + "|" + (create ? "1" : "0"));
+                }
+                break;
+            }
+            case "savegame":
+                lines.Add("save|" + SdPath(root, A("external")) + "|" + (A("clone").Equals("true", StringComparison.OrdinalIgnoreCase) ? "1" : "0"));
+                break;
+            case "memory": {
+                string value = A("value").Replace("0x", "");
+                if (A("valuefile").Length > 0) {
+                    try { value = BitConverter.ToString(File.ReadAllBytes(SdPath(root, A("valuefile")))).Replace("-", ""); }
+                    catch (Exception) { problem = "file not found: " + A("valuefile"); break; }
+                }
+                string orig = A("original").Replace("0x", "");
+                if (A("search").Equals("true", StringComparison.OrdinalIgnoreCase))
+                    lines.Add("search|" + value + "|" + orig + "|" + (A("align").Length > 0 ? A("align") : "1"));
+                else
+                    lines.Add("memory|" + A("offset").Replace("0x", "") + "|" + value + "|" + (orig.Length > 0 ? orig : "-"));
+                break;
+            }
+            }
+        }
+    }
+
+    TabPage RiivolutionPage() {
+        LoadRiivo();
+        var page = new TabPage("Riivolution");
+        var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
+            "Riivolution patches, as on a Wii: the Riivolution folder stands in for the SD card (riivolution\\*.xml and the " +
+            "patches' own folders). Pick options, then Play with patches; Play starts the game without them. Patches that change " +
+            "the game's instructions need \"Rebuild with codes\" once, like Gecko codes." };
+        riivoPanel = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8, 0, 8, 0) };
+        FillRiivo();
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4) };
+        var folder = new Button { Text = "Open Riivolution folder", AutoSize = true };
+        folder.Click += (s, e) => { Directory.CreateDirectory(Path.Combine(SdRoot, "riivolution")); OpenFolder(SdRoot); };
+        var reload = new Button { Text = "Reload", AutoSize = true };
+        reload.Click += (s, e) => { LoadRiivo(); FillRiivo(); riivoStatus.Text = riivoDocs.Count + " patch file" + (riivoDocs.Count == 1 ? "" : "s") + " for this game."; };
+        var play = new Button { Text = "Play with patches", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(24, 3, 3, 3) };
+        play.Click += (s, e) => PlayWithPatches();
+        riivoStatus = new Label { AutoSize = true, Margin = new Padding(12, 9, 3, 3) };
+        buttons.Controls.AddRange(new Control[] { folder, reload, play, riivoStatus });
+        page.Controls.Add(riivoPanel);
+        page.Controls.Add(buttons);
+        page.Controls.Add(intro);
+        return page;
+    }
+
+    void PlayWithPatches() {
+        string problem;
+        int n = WriteRiivoList(out problem);
+        if (problem != null && MessageBox.Show(this, "Some of the patch couldn't be read: " + problem + "\r\n\r\nPlay with the rest anyway?", Text,
+                                               MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        if (n == 0) { riivoStatus.Text = "No options are on: pick some first."; return; }
+        // patches into the game's instructions: built into the codes build, like Gecko codes
+        string exe = File.Exists(GeckoGame) ? GeckoGame : Game;
+        string kind = "";
+        try {
+            var psi = new ProcessStartInfo(exe, "--check-patches \"" + RiivoList + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var pr = Process.Start(psi)) { kind = pr.StandardOutput.ReadToEnd().Trim(); pr.WaitForExit(); }
+        } catch (Exception) { }
+        if (kind == "rebuild" && !OfferRebuild("These patches change the game's instructions, so they need to be built into the codes build " +
+                                               "(a separate copy of the game; your normal game stays as it is)." +
+                                               "\r\n\r\n(Later: play now, without those parts working.)")) return;
+        Play(null, exe, new Dictionary<string, string> { { "RT_RIIVOLUTION", RiivoList } });
+    }
+
     // ---------------------------------------------------------------- play
 
     // players on an emulated Wii Remote without a single binding can't do anything in the game: say so
@@ -1066,7 +1273,7 @@ class Launcher : Form {
         Play(null, File.Exists(GeckoGame) ? GeckoGame : Game);
     }
 
-    void Play(Dictionary<string, string> net, string exe = null) {
+    void Play(Dictionary<string, string> net, string exe = null, Dictionary<string, string> extra = null) {
         if (!File.Exists(Path.Combine(dir, "disc", "sys", "main.dol"))) {
             MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -1084,6 +1291,7 @@ class Launcher : Form {
         if (!texPacks.Checked) psi.EnvironmentVariables["RT_TEXPACKS"] = "0";
         if (texDump.Checked) psi.EnvironmentVariables["RT_TEXDUMP"] = "1";
         if (net != null) foreach (var kv in net) psi.EnvironmentVariables[kv.Key] = kv.Value;
+        if (extra != null) foreach (var kv in extra) psi.EnvironmentVariables[kv.Key] = kv.Value;
         bool capture = !showLog.Checked || net != null;   // netplay: the launcher shows the session's progress
         if (capture) {
             psi.CreateNoWindow = true;
@@ -1136,6 +1344,14 @@ class Launcher : Form {
         try { SetProcessDPIAware(); } catch (Exception) { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length == 1 && args[0] == "--riivo-list") {   // for testing: the Riivolution list from the saved choices
+            var l = new Launcher();
+            l.LoadRiivo();
+            string problem;
+            int n = l.WriteRiivoList(out problem);
+            Console.WriteLine(n + " lines -> " + l.RiivoList + (problem != null ? " (problem: " + problem + ")" : ""));
+            return;
+        }
         if (args.Length >= 3 && args[0] == "--picture") {   // for testing: --picture image.png oekaki_out [dither]
             byte[] idx;
             using (var img = Image.FromFile(args[1])) Picture.Convert(img, args.Length > 3, out idx).Save(args[2] + ".png");

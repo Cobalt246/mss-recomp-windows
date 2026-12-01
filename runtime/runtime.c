@@ -610,6 +610,16 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--capture-pad")) { int input_capture_main(void); return input_capture_main(); }
     if (argc > 1 && !strcmp(argv[1], "--list-actions")) { int input_list_main(void); return input_list_main(); }
     if (argc > 1 && !strcmp(argv[1], "--list-pads")) { int input_list_pads_main(void); return input_list_pads_main(); }
+    if (argc > 2 && !strcmp(argv[1], "--check-patches")) {   /* Riivolution: needs the codes build? (riivo.c) */
+        static char dol[1100], env[1200];
+        snprintf(dol, sizeof dol, "%s/disc/sys/main.dol", plat_exe_dir());
+        snprintf(env, sizeof env, "RT_RIIVOLUTION=%s", argv[2]);
+        putenv(env);
+        mem_init();
+        load_dol(dol);
+        int riivo_check_main(void);
+        return riivo_check_main();
+    }
     if (argc > 1 && !strcmp(argv[1], "--check-codes")) {   /* what each Gecko code in gecko.ini needs (gecko.c) */
         static char dol[1100];
         snprintf(dol, sizeof dol, "%s/disc/sys/main.dol", plat_exe_dir());

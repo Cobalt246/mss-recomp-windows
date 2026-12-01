@@ -1,0 +1,155 @@
+/* Riivolution patches: replaced and added disc files, memory patches, a separate save.
+ *
+ * The launcher reads Riivolution XMLs (%APPDATA%\mss-recomp\sd\riivolution\*.xml, the SD card's layout),
+ * applies the options chosen on its Riivolution tab and writes the result as a plain list, which the
+ * game gets in RT_RIIVOLUTION. One patch per line, fields separated by '|':
+ *
+ *   file|<disc path>|<file on this PC>|<create 0/1>   replace a disc file (or add it, with create); a disc
+ *                                                     path without a leading '/' is a file name, replaced
+ *                                                     wherever it is on the disc
+ *   memory|<address>|<bytes, hex>|<original, hex or ->   write bytes when the game loads (only if the original
+ *                                                     bytes are there, when given)
+ *   search|<bytes, hex>|<original, hex>|<align>       find the original bytes in the game's code and data and
+ *                                                     write over the first match
+ *   save|<folder on this PC>|<clone 0/1>              play on this save folder (clone: start it as a copy of
+ *                                                     yours)
+ *
+ * Files are served through the disc's file table (disc.c rebuilds it): a replaced or added file gets its
+ * own place past the end of the disc. Memory patches into the game's instructions only work in the
+ * codes build (mss-gecko.exe; tools/gecko_patches.py compiles them in, as for Gecko codes). */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include "runtime.h"
+#include "platform.h"
+
+typedef struct { char kind, *a, *b, *c, *d; } Line;
+static Line *lines;
+static int nlines, loaded;
+
+static char *field(char **s) {   /* next '|'-separated field (the line is cut up in place) */
+    char *f = *s;
+    if (!f) return "";
+    char *bar = strchr(f, '|');
+    if (bar) { *bar = 0; *s = bar + 1; } else *s = NULL;
+    return f;
+}
+
+static void load(void) {
+    if (loaded) return;
+    loaded = 1;
+    const char *path = ENV("RT_RIIVOLUTION");
+    if (!path) return;
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "riivolution: can't read %s\n", path); return; }
+    char buf[2048];
+    while (fgets(buf, sizeof buf, f)) {
+        buf[strcspn(buf, "\r\n")] = 0;
+        if (!buf[0] || buf[0] == '#') continue;
+        char *s = strdup(buf), *k = field(&s);
+        Line l = {0};
+        l.kind = !strcmp(k, "file") ? 'f' : !strcmp(k, "memory") ? 'm' : !strcmp(k, "search") ? 's' : !strcmp(k, "save") ? 'v' : 0;
+        if (!l.kind) continue;
+        l.a = field(&s); l.b = field(&s); l.c = field(&s); l.d = field(&s);
+        lines = realloc(lines, (nlines + 1) * sizeof *lines);
+        lines[nlines++] = l;
+    }
+    fclose(f);
+    fprintf(stderr, "riivolution: %d patch lines from %s\n", nlines, path);
+}
+
+int riivo_active(void) { load(); return nlines > 0; }
+
+/* the file patches, in order: kind 'f' lines (disc path, host path, create) */
+int riivo_file(int i, const char **disc, const char **host, int *create) {
+    load();
+    for (int k = 0, n = 0; k < nlines; k++) {
+        if (lines[k].kind != 'f') continue;
+        if (n++ == i) { *disc = lines[k].a; *host = lines[k].b; *create = lines[k].c[0] == '1'; return 1; }
+    }
+    return 0;
+}
+
+static int hexbytes(const char *s, u8 *out, int max) {
+    int n = 0;
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+    while (isxdigit((unsigned char)s[0]) && isxdigit((unsigned char)s[1]) && n < max) {
+        char t[3] = {s[0], s[1], 0};
+        out[n++] = (u8)strtoul(t, NULL, 16);
+        s += 2;
+    }
+    return n;
+}
+
+/* instruction words the memory patches change (for --check-patches) */
+static u32 tw[1024], tw_orig[1024];
+static int ntw;
+static void note(u32 at, int n) {
+    for (u32 a = at & ~3u; a < at + (u32)n; a += 4) {
+        if (!rt_is_text(a)) continue;
+        int seen = 0;
+        for (int k = 0; k < ntw; k++) if (tw[k] == a) seen = 1;
+        if (!seen && ntw < 1024) { tw[ntw] = a; tw_orig[ntw] = mr32(a); ntw++; }
+    }
+}
+
+/* the memory patches, once the game is loaded (hle_init) */
+void riivo_memory(void) {
+    load();
+    static u8 v[4096], o[4096];
+    for (int k = 0; k < nlines; k++) {
+        Line *l = &lines[k];
+        if (l->kind == 'm') {
+            u32 at = (u32)strtoul(l->a, NULL, 16) | 0x80000000u;
+            int n = hexbytes(l->b, v, sizeof v), on = l->c[0] && l->c[0] != '-' ? hexbytes(l->c, o, sizeof o) : 0;
+            if ((at & 0x3FFFFFFFu) + n > 0x01800000u) continue;
+            if (on && memcmp(MEM + at, o, on)) {
+                fprintf(stderr, "riivolution: memory patch at %08X skipped (the original bytes aren't there)\n", at);
+                continue;
+            }
+            note(at, n);
+            memcpy(MEM + at, v, n);
+            if (rt_is_text(at)) fprintf(stderr, "riivolution: memory patch at %08X changes the game's instructions%s\n", at,
+                                         ENV("RT_CODES_BUILD") ? "" : " (works in the codes build)");
+        } else if (l->kind == 's') {
+            int n = hexbytes(l->a, v, sizeof v), on = hexbytes(l->b, o, sizeof o), align = atoi(l->c);
+            if (align < 1) align = 1;
+            if (!on || n > on) continue;
+            u32 found = 0;
+            for (u32 at = 0x80000000u; at + on <= 0x81800000u && !found; at += align)
+                if (!memcmp(MEM + at, o, on)) found = at;
+            if (!found) { fprintf(stderr, "riivolution: search patch: the bytes to replace weren't found\n"); continue; }
+            note(found, n);
+            memcpy(MEM + found, v, n);
+        }
+    }
+}
+
+/* `mss --check-patches <list>`: for the launcher, "rebuild" if the patches change instructions this build
+ * doesn't have compiled in (the codes build), "ok" otherwise. The game must be loaded. */
+int gecko_compiled(u32 a, u32 w, u32 orig);
+int riivo_check_main(void) {
+    riivo_memory();
+    for (int k = 0; k < ntw; k++)
+        if (!gecko_compiled(tw[k], mr32(tw[k]), tw_orig[k])) { printf("rebuild\n"); return 0; }
+    printf("ok\n");
+    return 0;
+}
+
+/* the save folder (NULL: the usual one); a clone starts as a copy of `normal` */
+const char *riivo_save(const char *normal) {
+    load();
+    for (int k = 0; k < nlines; k++) {
+        if (lines[k].kind != 'v') continue;
+        struct stat st;
+        if (stat(lines[k].a, &st)) {
+            if (lines[k].b[0] == '1') plat_copy_tree(normal, lines[k].a);
+            else plat_mkdirs(lines[k].a);
+            fprintf(stderr, "riivolution: new save folder %s\n", lines[k].a);
+        }
+        return lines[k].a;
+    }
+    return NULL;
+}

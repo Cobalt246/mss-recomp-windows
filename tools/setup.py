@@ -154,7 +154,8 @@ def main():
     else:
         gecko_ini = os.path.join(os.path.expanduser("~"), ".local", "share", "mss-recomp", "gecko.ini")
     patches = os.path.join(a.build, "gecko_patches.txt")
-    run([sys.executable, os.path.join(HERE, "gecko_patches.py"), dol, gecko_ini, patches])
+    riivo = os.path.join(os.path.dirname(gecko_ini), "riivolution.txt")   # the launcher's Riivolution choices
+    run([sys.executable, os.path.join(HERE, "gecko_patches.py"), dol, gecko_ini, patches, riivo])
 
     # 7: recompile the game as it is (build/gen -> build/mss), unless build/gen is newer than everything it
     #    comes from; only changed files are rewritten, so make recompiles just those

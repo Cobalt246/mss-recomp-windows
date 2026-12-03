@@ -124,6 +124,7 @@ static void load(int all) {
 
 static int ok_addr(u32 a, u32 len) {   /* MEM1 / MEM2, cached or uncached */
     u32 p = a & 0x3FFFFFFFu;
+    if (a >= 0x81800000u && a + len <= 0x81900000u) return 1;   /* Slugout's level 5 / 6 sections (runtime.c) */
     return (a >> 30) == 2 || (a >> 30) == 3 ? (p + len <= 0x01800000u || (p >= 0x10000000u && p + len <= 0x14000000u)) : 0;
 }
 

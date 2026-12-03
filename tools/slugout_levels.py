@@ -30,8 +30,11 @@ def put(path, data):
 # ---- from Slugout's charbuild.py (Rakki and the Slugout team): its section layout and the helpers the level 5 / 6
 #      modules are run with
 
-CODE_BASE, DINO_CODE = 0x807B7000, 0x807BA400
-ITEMS_BASE, ITEMS_SIZE = 0x807EF000, 0x8000
+# The recomp puts the sections in their own memory just above MEM1 (runtime.c maps EXTRA_BASE), so arena low and
+# the game's heap stay where they are and Gecko codes with fixed heap addresses still work.
+EXTRA_BASE, EXTRA_SIZE = 0x81800000, 0x100000
+CODE_BASE, DINO_CODE = EXTRA_BASE, EXTRA_BASE + 0x3400
+ITEMS_BASE, ITEMS_SIZE = EXTRA_BASE + 0x4000, 0x8000
 DATA_BASE = ITEMS_BASE + ITEMS_SIZE
 DATA_LIMIT = DATA_BASE + 0x40000
 SECTION_ALIGN = 0x1000
@@ -125,13 +128,7 @@ def main():
     dol.trace = None
     code, data = Space(CODE_BASE, DINO_CODE), Space(DATA_BASE, DATA_LIMIT)
     item_code = Space(ITEMS_BASE, ITEMS_BASE + ITEMS_SIZE)
-    # arena low above Slugout's sections (charbuild: new_lo starts at DATA_LIMIT)
     new_lo = DATA_LIMIT
-    for lis_addr, addi_addr, old_lo in ((0x80595FC4, 0x80595FC8, 0x6E80), (0x8059606C, 0x80596070, 0x6E80),
-                                        (0x80596014, 0x80596018, 0x4E80)):
-        assert dol.u32(addi_addr) & 0xFFFF == old_lo and dol.u32(lis_addr) & 0xFFFF == 0x807B
-        dol.w32(lis_addr, (dol.u32(lis_addr) & 0xFFFF0000) | ha(new_lo))
-        dol.w32(addi_addr, (dol.u32(addi_addr) & 0xFFFF0000) | lo(new_lo))
     pairs = DIR_PAIRS
     toc_ptrs = dtna_toc.dir_pointers(dol)
     dat_end = os.path.getsize(dat_path)
@@ -171,7 +168,6 @@ def main():
     if data.blob:
         dol.add_section("data", DATA_BASE, bytes(data.blob))
     data_end = DATA_BASE + len(data.blob) + (-len(data.blob) % SECTION_ALIGN)
-    set_arena_low(dol, new_lo, data_end)
     new_lo = data_end
     if item_code.blob:
         dol.add_section("text", ITEMS_BASE, bytes(item_code.blob))
@@ -185,7 +181,7 @@ def main():
         if len(slots) > 1:
             slots[:] = [dol.merge_sections(slots)]
         slots.append(dol.add_section("text", base, bytes(region.blob)))
-        set_arena_low(dol, new_lo, base + size)
+        assert base + size <= EXTRA_BASE + EXTRA_SIZE
         new_lo = base + size
         return r
 

@@ -79,6 +79,7 @@ static void mem_init(void) {
     map_shared(m1, 0xC0000000u, MEM1_SIZE);
     map_anon(0xCC000000u, 0x02000000);   /* hardware registers */
     map_shared(m2, 0xD0000000u, MEM2_SIZE);
+    map_anon(0x81800000u, 0x00100000);   /* Slugout's level 5 / 6 sections (tools/slugout_levels.py EXTRA_BASE), kept out of MEM1 so the heap doesn't move */
     map_anon(0xE0000000u, 0x00010000);   /* locked L1 data cache (16 KiB, rounded up to the 64 KiB granularity) */
 }
 #else
@@ -118,6 +119,7 @@ static void mem_init(void) {
     map_shared(m2, 0xD0000000u, MEM2_SIZE);
     map_shared(m2, 0x10000000u, MEM2_SIZE);
     map_anon(0xCC000000u, 0x02000000);   /* Flipper-era (0xCC00xxxx) and Hollywood (0xCD00xxxx, 0xCD80xxxx) registers */
+    map_anon(0x81800000u, 0x00100000);   /* Slugout's level 5 / 6 sections (tools/slugout_levels.py EXTRA_BASE), kept out of MEM1 so the heap doesn't move */
     map_anon(0xE0000000u, 0x00004000);   /* locked L1 data cache */
 }
 #endif

@@ -193,7 +193,7 @@ def stubs(base, msg, msg6, level6_addr, pick=None, match=None):
     lo0, lo1, lo2, lo3 = (SLOT5 + k - (hi << 16) for k in (0, 4, 8, 12))
     assert -0x8000 <= lo0 and lo3 < 0x8000 and SLOT6 == SLOT5 + 8
     assert 0 <= msg < 0x8000 and 0 <= msg6 < 0x8000
-    assert 0x80000000 <= level6_addr < 0x81800000, f"level5_menu: LEVEL6 0x{level6_addr:08X} is not in MEM1"
+    assert 0x80000000 <= level6_addr < 0x81900000, f"level5_menu: LEVEL6 0x{level6_addr:08X} is not in MEM1 or the recomp's extra memory"
 
     L("open5")                                                                                                      
     a.stwu("r1", -0x10, "r1").mflr("r0").stw("r0", 0x14, "r1")

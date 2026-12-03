@@ -28,6 +28,10 @@ typedef struct {
 } GLVertex;
 typedef void (*VertexFill)(GLVertex *out, u32 n, void *ctx);
 
+/* matrix rows used as texture matrices by the vertices decoded since the renderer last cleared it
+ * (frame interpolation leaves those unblended) */
+extern u64 g_texrows;
+extern u8 g_texrows_gens;   /* the texgens whose matrix counts: those fed by texture coordinates */
 void gpu_init(void);
 void gpu_start(void);     /* renderer on its own thread (or inline when deterministic) */
 void gpu_publish(void);   /* game thread: hand staged FIFO bytes to the GPU thread */
@@ -45,6 +49,8 @@ void gfx_flush(void);
 void gfx_batch_flush(void);
 void gfx_load_tlut(void);
 void gfx_present(int sx, int sy, int sw, int sh);
+void gfx_present_pending(void);   /* frame interpolation: show a frame that waits its turn */
+int gfx_present_waiting(void);
 
 /* window / frontend (window.c) */
 int gfx_window_init(int w, int h);

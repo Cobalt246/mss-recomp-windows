@@ -374,7 +374,7 @@ class Launcher : Form {
     List<string> padNames = new List<string>();
     static readonly string[] MODES = { "off", "wiimote", "real" };
     static readonly string[] MODE_LABELS = { "Not playing", "Emulated Wii Remote", "Real Wii Remote" };
-    CheckBox fullscreen, aspect43, levels56, showLog, rumble, texPacks, texDump, unlockAll;
+    CheckBox fullscreen, aspect43, interp, levels56, showLog, rumble, texPacks, texDump, unlockAll;
     ComboBox scale;
 
     Launcher() {
@@ -668,6 +668,7 @@ class Launcher : Form {
         options["fullscreen"] = fullscreen.Checked ? "1" : "0";
         options["aspect43"] = aspect43.Checked ? "1" : "0";
         options["levels56"] = levels56.Checked ? "1" : "0";
+        options["interp"] = interp.Checked ? "1" : "0";
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
@@ -691,6 +692,8 @@ class Launcher : Form {
         string sc = Opt("scale", "auto");
         int si;
         scale.SelectedIndex = int.TryParse(sc, out si) && si >= 1 && si <= 6 ? si : 0;
+        // frame interpolation (gfx.c): an in-between frame from each pair of the game's 60, for 120 Hz screens
+        interp = new CheckBox { Text = "120 FPS Interpolation (Experimental)", AutoSize = true, Checked = Opt("interp", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
         showLog = new CheckBox { Text = "Show the log window (for troubleshooting)", AutoSize = true, Checked = Opt("showlog", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         var folders = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 16, 0, 0) };
@@ -703,7 +706,7 @@ class Launcher : Form {
         var picture = new Button { Text = "Save file picture...", AutoSize = true };
         picture.Click += (s, e) => { using (var d = new PictureDialog(data)) d.ShowDialog(this); };
         folders.Controls.AddRange(new Control[] { saves, picture, mods, log });
-        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, rumble, showLog, folders });
+        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, interp, rumble, showLog, folders });
         page.Controls.Add(p);
         return page;
     }
@@ -779,7 +782,14 @@ class Launcher : Form {
         netStatus = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 16, 3, 3), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
         netCancel = new Button { Text = "Cancel", AutoSize = true, Visible = false };
         netCancel.Click += (s, e) => { try { if (waiting != null && !waiting.HasExited) waiting.Kill(); } catch (Exception) { } };
-        p.Controls.AddRange(new Control[] { intro, hostBox, joinBox, dr, netStatus, netCancel });
+        // frame interpolation can't smooth netplay (the game runs in its deterministic mode there) and would
+        // only cost time on the game's thread, so it is left off for netplay games
+        var interpWarn = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 12, 3, 3), ForeColor = Color.DarkOrange,
+                                     Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                                     Text = "120 FPS Interpolation is on (Game tab). It doesn't work in netplay, so netplay games run without it.",
+                                     Visible = interp.Checked };
+        interp.CheckedChanged += (s, e) => interpWarn.Visible = interp.Checked;
+        p.Controls.AddRange(new Control[] { intro, interpWarn, hostBox, joinBox, dr, netStatus, netCancel });
         page.Controls.Add(p);
         return page;
     }
@@ -1120,6 +1130,7 @@ class Launcher : Form {
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
         if (levels56.Checked) psi.EnvironmentVariables["RT_LEVELS56"] = "1";
+        if (interp.Checked && net == null) psi.EnvironmentVariables["RT_INTERP"] = "1";   // netplay: off (see the Netplay tab)
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";

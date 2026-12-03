@@ -13,6 +13,8 @@
 #include "gpu.h"
 
 GPUState g_gpu;
+u64 g_texrows;
+u8 g_texrows_gens;
 
 /* ---------------------------------------------------------------- FIFO */
 
@@ -84,6 +86,7 @@ static void *gpu_main(void *arg) {
     gfx_init();
     struct timespec last_poll = {0};
     for (;;) {
+        gfx_present_pending();
         u32 r = atomic_load_explicit(&ring_r, memory_order_relaxed);
         u32 w = atomic_load_explicit(&ring_w, memory_order_acquire);
         struct timespec now;
@@ -106,7 +109,7 @@ static void *gpu_main(void *arg) {
             if (atomic_load_explicit(&ring_w, memory_order_acquire) == r) {
                 struct timespec until;   /* the condition variable's clock is CLOCK_REALTIME */
                 clock_gettime(CLOCK_REALTIME, &until);
-                until.tv_nsec += 4000000;
+                until.tv_nsec += gfx_present_waiting() ? 1000000 : 4000000;   /* (a held frame may be due) */
                 if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
                 pthread_cond_timedwait(&gpu_cv, &gpu_mu, &until);   /* also wakes for window polling */
             }
@@ -126,6 +129,7 @@ static void *gpu_main(void *arg) {
             stream_len += n;
             r += 4 + n;
             if (stream_len >= stream_need) parse_stream();
+            gfx_present_pending();
         }
         atomic_store_explicit(&ring_r, r, memory_order_release);
         struct timespec b1;
@@ -293,6 +297,7 @@ static void decode_vertex(const u8 *p, const VtxFmt *f, GLVertex *v) {
     for (int i = 0; i < 8; i++) {
         u8 dflt = (u8)(i < 4 ? (m30 >> (6 + 6 * i)) & 63 : (m40 >> (6 * (i - 4))) & 63);
         v->mtx[4 + i] = f->texmtx[i] ? *p++ : dflt;
+        if (f->texmtx[i] && (g_texrows_gens >> i & 1)) g_texrows |= 7ull << (v->mtx[4 + i] & 63);
     }
     v->pos[2] = 0;
     if (f->pos) {
@@ -405,7 +410,7 @@ static void fill_vertices(GLVertex *out, u32 n, void *ctx) {
         const u8 *p = q;
         if (has_mtx) {
             if (f->pnmtx) v->mtx[0] = *p++;
-            for (int i = 0; i < 8; i++) if (f->texmtx[i]) v->mtx[4 + i] = *p++;
+            for (int i = 0; i < 8; i++) if (f->texmtx[i]) { v->mtx[4 + i] = *p++; if (g_texrows_gens >> i & 1) g_texrows |= 7ull << (v->mtx[4 + i] & 63); }
         }
         for (int j = 0; j < nops; j++) {
             const AttrOp *o = &ops[j];

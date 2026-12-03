@@ -11,9 +11,8 @@ usage: setup.py <game.wbfs | game.iso | game.rvz | extracted disc folder> [--bui
    then tools/ref_names.txt
 6. runs tools/ppcrecomp.py into build/gen
 
---slugout <Slugout folder> (or MSS_SLUGOUT; remembered in build/slugout/source.txt): CPU levels 5 and 6 from
-Slugout compiled in (tools/slugout_levels.py; the launcher's "CPU Levels 5 & 6" option, RT_LEVELS56).
---slugout none forgets it.
+CPU levels 5 and 6 from Slugout (tools/slugout, tools/slugout_levels.py) are compiled in too (the launcher's
+"CPU Levels 5 & 6" option, RT_LEVELS56); they need numpy and Pillow, and MSS_NO_LEVELS56=1 leaves them out.
 
 Afterwards `make` builds build/mss, which runs the extracted disc in build/disc by default.
 `make GAME=<image>` does all of it in one go.
@@ -84,7 +83,6 @@ def main():
     ap.add_argument("game", help="disc image (.wbfs, .iso, .rvz, ...) or an already extracted disc folder")
     ap.add_argument("--build", default=os.path.join(ROOT, "build"), help="build directory (default: build)")
     ap.add_argument("--force-gen", action="store_true", help="rerun the recompiler even if build/gen is up to date")
-    ap.add_argument("--slugout", help="Slugout folder: compile in its CPU levels 5 and 6 ('none': stop)")
     a = ap.parse_args()
     build = os.path.abspath(a.build)
     disc = os.path.join(build, "disc")
@@ -153,17 +151,16 @@ def main():
     # 5b: CPU levels 5 and 6 from Slugout (tools/slugout_levels.py): its code and the game instructions it
     #     changes are compiled into both builds; the runtime switches them on with RT_LEVELS56
     sdir = os.path.join(build, "slugout")
-    saved = os.path.join(sdir, "source.txt")
-    slug = a.slugout or os.environ.get("MSS_SLUGOUT") or (open(saved).read().strip() if os.path.isfile(saved) else "")
     slug_patches = None
-    if slug and slug.lower() != "none":
-        run([sys.executable, os.path.join(HERE, "slugout_levels.py"), slug, disc, sdir])
-        with open(saved, "w") as f:
-            f.write(os.path.abspath(slug))
+    if os.environ.get("MSS_NO_LEVELS56"):
+        log("levels 5/6: left out (MSS_NO_LEVELS56)")
+    elif subprocess.run([sys.executable, "-c", "import numpy, PIL"], capture_output=True).returncode:
+        log("levels 5/6: left out (they need numpy and Pillow: pip install numpy pillow)")
+    else:
+        run([sys.executable, os.path.join(HERE, "slugout_levels.py"), disc, sdir])
         slug_patches = os.path.join(sdir, "patches.txt")
-    elif os.path.isdir(sdir):
+    if not slug_patches and os.path.isdir(sdir):
         shutil.rmtree(sdir)
-        log("levels 5/6: not compiled in")
 
     # 6: Gecko codes that change instructions: the instructions they write get compiled in too
     #    (gecko_patches.py; the file only changes when those instructions do)

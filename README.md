@@ -128,18 +128,14 @@ the game was compiled ahead of time and changing instructions in memory doesn't 
 
 ## CPU levels 5 and 6 (from Slugout)
 
-Slugout's CPU levels 5 ("Superstar") and 6 ("Legend") can be compiled into the game: two more buttons on
-the CPU level menu (exhibition and Challenge). They play as level 4 plus Slugout's harder CPU batting,
-pitching, fielding, running and substitutions. In Challenge, Bowser's team always plays at level 5.
+Tick **CPU Levels 5 & 6 (from Slugout)** on the Extras tab for two more buttons on the CPU level menu
+(exhibition and Challenge): **Superstar Level** and **Legend Level**. They play as level 4 plus
+Slugout's harder CPU batting, pitching, fielding, running and substitutions. In Challenge, Bowser's
+team always plays at level 5. With the box unticked, the game is the stock game. For netplay,
+everybody needs the box ticked.
 
-Slugout isn't included here. You need your own copy of it; the build reads only its level 5 and 6 code
-from it:
-
-    python tools\setup.py build\disc --slugout <your Slugout folder>
-
-then build as usual. The build remembers the folder (`--slugout none` takes the levels out again). Then
-tick **CPU Levels 5 & 6 (from Slugout)** on the Extras tab. With the box unticked, the game is the stock
-game. For netplay, everybody needs the box ticked, built from the same Slugout version.
+Slugout's level 5 and 6 code is in `tools/slugout` and is built in automatically. It needs numpy and
+Pillow for Python (the Windows build installs them).
 
 ## Texture packs
 
@@ -252,5 +248,5 @@ host profiler (`RT_HOSTPROF`), watchpoints (`RT_WATCH`) and the `kill -USR1` thr
   (MIT License): the emulated Wii Remote's motions (swing, shake, pitch up and down) are their
   recordings of a real Wii Remote, played back the way their Classic and GameCube controller
   patch does it.
-- Rakki and the Slugout team: the CPU level 5 and 6 code, from Slugout, used with permission: only its level 5 and 6
-  CPU system, read from your own copy of Slugout when you build.
+- Rakki and the Slugout team: the CPU level 5 and 6 code, from Slugout, used with permission
+  (`tools/slugout`).

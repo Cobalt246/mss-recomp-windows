@@ -79,7 +79,7 @@ $env:MSYSTEM = 'UCRT64'
 $env:CHERE_INVOKING = '1'
 
 # ---- 2. build packages
-$pkgs = 'make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-python'
+$pkgs = 'make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-numpy mingw-w64-ucrt-x86_64-python-pillow'
 & $bash -lc "pacman -T $pkgs > /dev/null"
 if ($LASTEXITCODE -ne 0) {
     Step 'Installing the build tools inside MSYS2 (one time only)'

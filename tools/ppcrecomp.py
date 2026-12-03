@@ -59,6 +59,54 @@ def parse_symbols(path):
     return funcs, tables, names
 
 
+def mod_code(base, data, roots):
+    """a Riivolution mod's own code (a memory patch the game's patched instructions jump into): where its
+    code ends (data follows) and its functions. Code is what can be reached from `roots` (where the game
+    jumps in, function pointers) following branches; functions start at those, at bl targets, at stack
+    frame set-ups (stwu r1) and at addresses built with lis + addi / ori (callbacks)."""
+    end = base + len(data) & ~3
+    word = lambda a: struct.unpack(">I", data[a - base:a - base + 4])[0]
+    inside = lambda a: base <= a < end and a % 4 == 0
+    seen, todo, starts = set(), [r for r in roots if inside(r)], set(r for r in roots if inside(r))
+    while todo:
+        pc = todo.pop()
+        while inside(pc) and pc not in seen:
+            seen.add(pc)
+            w = word(pc)
+            if w == 0:
+                break
+            t, kind = branch_targets(w, pc)
+            if t is not None and inside(t) and not (kind in ("bl", "bcl") and t == pc + 4):
+                todo.append(t)
+                if kind == "bl":
+                    starts.add(t)
+            op = w >> 26
+            if op == 18 and not (w & 1):
+                break   # b
+            if op == 19 and ((w >> 1) & 0x3FF) in (16, 528) and ((w >> 21) & 0x14) == 0x14:
+                break   # blr / bctr (unconditional)
+            if op == 19 and ((w >> 1) & 0x3FF) == 50:
+                break   # rfi
+            pc += 4
+        if not todo:   # addresses of code built in registers (callbacks handed to the game)
+            hi = {}
+            for pc in sorted(seen):
+                w = word(pc)
+                op, d, a = w >> 26, (w >> 21) & 31, (w >> 16) & 31
+                if op == 15 and a == 0:
+                    hi[d] = (w & 0xFFFF) << 16
+                elif op in (14, 24) and a in hi:
+                    v = (hi[a] + ((w & 0xFFFF) - (0x10000 if op == 14 and w & 0x8000 else 0))) if op == 14 else hi[a] | (w & 0xFFFF)
+                    v &= 0xFFFFFFFF
+                    if inside(v) and v not in seen and (word(v) >> 16 == 0x9421 or word(v) == 0x7C0802A6):
+                        todo.append(v); starts.add(v)
+    code_end = max(seen) + 4 if seen else base
+    starts |= {a for a in range(base, code_end, 4) if word(a) >> 16 == 0x9421}   # stwu r1,-n(r1)
+    starts.add(base)
+    starts = sorted(s for s in starts if s < code_end)
+    return code_end, [(s, e) for s, e in zip(starts, starts[1:] + [code_end])]
+
+
 IRQ_CHECK = "IRQ_POINT(c); "
 
 
@@ -658,6 +706,16 @@ def main():
     ap.add_argument("--patches", help="'ADDR WORD' lines: instructions Gecko codes may write (tools/gecko_patches.py)")
     a = ap.parse_args()
     secs, entry = load_dol(a.dol)
+    # Riivolution mods' own code (gecko_patches.py: CODE ADDR LEN ID FILE, ENTRY ADDR): compiled in too
+    mods, mod_entries = [], set()
+    if a.patches and os.path.isfile(a.patches):
+        for l in open(a.patches):
+            f = l.split("#")[0].split()
+            if len(f) >= 5 and f[0] == "CODE":
+                mods.append((int(f[1], 16), int(f[3], 16), open(" ".join(f[4:]), "rb").read()))
+            elif len(f) == 2 and f[0] == "ENTRY":
+                mod_entries.add(int(f[1], 16))
+    secs = secs + [(base, data, True) for base, _, data in mods]
     img = Image(secs)
     funcs, tables, names = parse_symbols(a.symbols)
     if a.names:
@@ -676,7 +734,7 @@ def main():
                 ad, hid, ws = int(f[1], 16), int(f[2], 16), [int(x, 16) for x in f[3:]]
                 if img.is_text(ad) and ad % 4 == 0 and all(i[2] != hid for i in inserts):
                     inserts.append((len(inserts), ad, hid, ws))
-            elif len(f) >= 2:
+            elif len(f) >= 2 and f[0] not in ("CODE", "ENTRY"):
                 ad, pw = int(f[0], 16), int(f[1], 16)
                 if img.is_text(ad) and ad % 4 == 0 and pw != img.word(ad) and pw not in (p for p, _ in patches.get(ad, [])):
                     patches.setdefault(ad, []).append((pw, None))
@@ -688,6 +746,20 @@ def main():
         base = INSERT_BASE + 8 * k
         marker[k] = 0x48000000 | ((base - ad) & 0x03FFFFFC)
         patches.setdefault(ad, []).append((marker[k], f"if (gecko_insert_{k}(c)) return;"))
+    mod_info = []   # (address, length of the code, id) for functab
+    for base, hid, data in mods:
+        roots = set(mod_entries)
+        for ad, ws in patches.items():   # where the patched game instructions go into it
+            for pw, _ in ws:
+                t, _k = branch_targets(pw, ad)
+                if t is not None:
+                    roots.add(t)
+        code_end, mf = mod_code(base, data, roots)
+        img.secs = [s for s in img.secs if s[0] != base] + [(base, data[:code_end - base], True),
+                                                              (code_end, data[code_end - base:], False)]
+        funcs = sorted(funcs + mf)
+        mod_info.append((base, len(data), hid))
+        print(f"Riivolution mod code at {base:08X}: {code_end - base:#x} bytes of code, {len(mf)} functions")
     g = Gen(img, funcs, tables, names, patches)
     g.add_data_switch_targets()
     g.entry_for(entry)
@@ -731,7 +803,10 @@ def main():
                      + "const u32 g_patch[][2] = {" + (",".join(f"{{0x{ad:08X},0x{pw:08X}}}" for ad, pw in pl) or "{0,0}") + "};\n"
                      + "/* C2 codes compiled in: (id of the code's address and instructions, the word that selects it) */\n"
                      + f"const u32 g_ninsert = {len(inserts)};\n"
-                     + "const u32 g_insert[][2] = {" + (",".join(f"{{0x{hid:08X},0x{marker[k]:08X}}}" for k, ad, hid, ws in inserts) or "{0,0}") + "};\n")
+                     + "const u32 g_insert[][2] = {" + (",".join(f"{{0x{hid:08X},0x{marker[k]:08X}}}" for k, ad, hid, ws in inserts) or "{0,0}") + "};\n"
+                     + "/* Riivolution mods' own code compiled in: (address, length, FNV-1a of its bytes) */\n"
+                     + f"const u32 g_nmodcode = {len(mod_info)};\n"
+                     + "const u32 g_modcode[][3] = {" + (",".join(f"{{0x{b:08X},0x{n:08X},0x{h:08X}}}" for b, n, h in mod_info) or "{0,0,0}") + "};\n")
     if inserts:
         print(f"{len(inserts)} C2 code{'s' if len(inserts) != 1 else ''} compiled in")
     if pl:

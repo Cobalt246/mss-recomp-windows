@@ -634,6 +634,26 @@ int main(int argc, char **argv) {
         argc = 3;
         argv = def_argv;
     }
+    /* CPU levels 5 and 6 (Slugout's, compiled in by tools/setup.py --slugout): the game from slugout/main.dol,
+     * which has them, in place of the disc's; netplay then checks everybody runs that one */
+    static char l56_dol[1100], l56_tail[1100];
+    extern const u32 g_nmodcode;
+    extern const u32 g_modcode[][3];
+    extern const char *g_dtna_tail;
+    int levels56 = 0;
+    if (ENV("RT_LEVELS56")) {
+        snprintf(l56_dol, sizeof l56_dol, "%s/slugout/main.dol", plat_exe_dir());
+        snprintf(l56_tail, sizeof l56_tail, "%s/slugout/dt_na.tail", plat_exe_dir());
+        FILE *f = fopen(l56_dol, "rb");
+        if (f) fclose(f);
+        if (!f || !g_nmodcode) {
+            fprintf(stderr, "levels 5/6: not in this build (tools/setup.py --slugout <Slugout folder>); playing without them\n");
+        } else {
+            levels56 = 1;
+            argv[1] = l56_dol;
+            g_dtna_tail = l56_tail;
+        }
+    }
     net_init(argv[1]);   /* netplay (RT_NET_HOST / RT_NET_JOIN): the session is set up before the game boots */
 #ifdef _WIN32
     SetUnhandledExceptionFilter(on_crash);
@@ -649,6 +669,17 @@ int main(int argc, char **argv) {
     signal(SIGINT, on_quit_signal);
     mem_init();
     load_dol(argv[1]);
+    if (levels56) {   /* the code compiled in must be the code in slugout/main.dol */
+        for (u32 i = 0; i < g_nmodcode; i++) {
+            u32 h = 2166136261u;
+            for (u32 k = 0; k < g_modcode[i][1]; k++) h = (h ^ MEM[g_modcode[i][0] + k]) * 16777619u;
+            if (h != g_modcode[i][2]) {
+                fprintf(stderr, "levels 5/6: slugout/main.dol doesn't match this build (at %08X): rebuild\n", g_modcode[i][0]);
+                return 1;
+            }
+        }
+        fprintf(stderr, "levels 5/6: on\n");
+    }
     lowmem_init("RMBE01");
     hle_init(argc > 2 ? argv[2] : NULL);
     g_deterministic = ENV("RT_DETERMINISTIC") != NULL;

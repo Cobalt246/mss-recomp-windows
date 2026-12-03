@@ -374,7 +374,7 @@ class Launcher : Form {
     List<string> padNames = new List<string>();
     static readonly string[] MODES = { "off", "wiimote", "real" };
     static readonly string[] MODE_LABELS = { "Not playing", "Emulated Wii Remote", "Real Wii Remote" };
-    CheckBox fullscreen, aspect43, showLog, rumble, texPacks, texDump, unlockAll;
+    CheckBox fullscreen, aspect43, levels56, showLog, rumble, texPacks, texDump, unlockAll;
     ComboBox scale;
 
     Launcher() {
@@ -393,8 +393,10 @@ class Launcher : Form {
         tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(ControlsPage());
         tabs.TabPages.Add(GamePage());
+        tabs.TabPages.Add(ExtrasPage());
         tabs.TabPages.Add(CheatsPage());
         tabs.TabPages.Add(NetplayPage());
+        tabs.TabPages.Add(CreditsPage());
 
         var play = new Button { Text = "Play", Font = new Font("Segoe UI", 12, FontStyle.Bold), Width = 160, Height = 44, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
         play.Click += (s, e) => Play(null);
@@ -665,6 +667,7 @@ class Launcher : Form {
     void SaveOptions() {
         options["fullscreen"] = fullscreen.Checked ? "1" : "0";
         options["aspect43"] = aspect43.Checked ? "1" : "0";
+        options["levels56"] = levels56.Checked ? "1" : "0";
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
@@ -688,11 +691,7 @@ class Launcher : Form {
         string sc = Opt("scale", "auto");
         int si;
         scale.SelectedIndex = int.TryParse(sc, out si) && si >= 1 && si <= 6 ? si : 0;
-        texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
-        texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
         rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
-        unlockAll = new CheckBox { Text = "Unlock everything (all characters, star players, stadiums, night games; all three files): uses its own save, yours stays as it is",
-                                   AutoSize = true, Checked = Opt("unlockall", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         showLog = new CheckBox { Text = "Show the log window (for troubleshooting)", AutoSize = true, Checked = Opt("showlog", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
         var folders = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 16, 0, 0) };
         var saves = new Button { Text = "Open saves folder", AutoSize = true };
@@ -701,12 +700,31 @@ class Launcher : Form {
         mods.Click += (s, e) => OpenFolder(Path.Combine(data, "mods"));
         var log = new Button { Text = "Open last log", AutoSize = true };
         log.Click += (s, e) => { string f = Path.Combine(data, "mss.log"); if (File.Exists(f)) Process.Start("notepad.exe", "\"" + f + "\""); };
-        var textures = new Button { Text = "Open textures folder", AutoSize = true };
-        textures.Click += (s, e) => OpenFolder(Path.Combine(data, "textures"));
         var picture = new Button { Text = "Save file picture...", AutoSize = true };
         picture.Click += (s, e) => { using (var d = new PictureDialog(data)) d.ShowDialog(this); };
-        folders.Controls.AddRange(new Control[] { saves, picture, mods, textures, log });
-        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, texPacks, texDump, rumble, unlockAll, showLog, folders });
+        folders.Controls.AddRange(new Control[] { saves, picture, mods, log });
+        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, rumble, showLog, folders });
+        page.Controls.Add(p);
+        return page;
+    }
+
+    // ---------------------------------------------------------------- extras
+
+    TabPage ExtrasPage() {
+        var page = new TabPage("Extras");
+        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
+        // CPU levels 5 and 6 from Slugout (tools/setup.py --slugout compiles them in; build\slugout has their game)
+        bool have56 = File.Exists(Path.Combine(dir, "slugout", "main.dol"));
+        levels56 = new CheckBox { Text = "CPU Levels 5 && 6 (from Slugout)", AutoSize = true,
+                                  Checked = have56 && Opt("levels56", "0") == "1", Enabled = have56 };
+        if (!have56) levels56.Text += " - not in this build";
+        texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
+        texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
+        unlockAll = new CheckBox { Text = "Unlock everything (all characters, star players, stadiums, night games; all three files): uses its own save, yours stays as it is",
+                                   AutoSize = true, Checked = Opt("unlockall", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
+        var textures = new Button { Text = "Open textures folder", AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
+        textures.Click += (s, e) => OpenFolder(Path.Combine(data, "textures"));
+        p.Controls.AddRange(new Control[] { levels56, unlockAll, texPacks, texDump, textures });
         page.Controls.Add(p);
         return page;
     }
@@ -946,6 +964,29 @@ class Launcher : Form {
         foreach (var c in cheats) cheatList.Items.Add(c, c.On);
     }
 
+    // ---------------------------------------------------------------- credits
+
+    TabPage CreditsPage() {
+        var page = new TabPage("Credits");
+        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
+        Action<string, string, string> credit = (who, what, url) => {
+            p.Controls.Add(new Label { Text = who, AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Margin = new Padding(3, 12, 3, 0) });
+            p.Controls.Add(new Label { Text = what, AutoSize = true, MaximumSize = new Size(700, 0) });
+            if (url != null) {
+                var link = new LinkLabel { Text = url, AutoSize = true };
+                link.LinkClicked += (s, e) => { try { Process.Start(url); } catch (Exception) { } };
+                p.Controls.Add(link);
+            }
+        };
+        credit("PotatoCannon11", "The original recompilation of Mario Super Sluggers (for Linux) that this port is built on.",
+               "https://github.com/PotatoCannon11/mss-recomp");
+        credit("Rakki and the Slugout team", "The CPU level 5 and 6 code (Superstar and Legend levels), from Slugout, used with permission.", null);
+        credit("quatric (Super-Sluggers-Patch)", "The emulated Wii Remote's motions (swing, shake, pitch up and down) are their recordings of a real Wii Remote (MIT License).",
+               "https://github.com/Wii-Patches/Super-Sluggers-Patch");
+        page.Controls.Add(p);
+        return page;
+    }
+
     TabPage CheatsPage() {
         LoadCheats();
         var page = new TabPage("Cheats");
@@ -1078,6 +1119,7 @@ class Launcher : Form {
         var psi = new ProcessStartInfo(exe ?? Game) { UseShellExecute = false, WorkingDirectory = dir };
         if (fullscreen.Checked) psi.EnvironmentVariables["RT_FULLSCREEN"] = "1";
         if (aspect43.Checked) psi.EnvironmentVariables["RT_43"] = "1";
+        if (levels56.Checked) psi.EnvironmentVariables["RT_LEVELS56"] = "1";
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";

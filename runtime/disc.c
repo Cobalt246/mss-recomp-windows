@@ -11,6 +11,8 @@ static Region *regions;
 static int nregions, cap;
 static u8 *fst;
 static u32 fst_size;
+static int dtna_entry = -1;   /* files/dt_na.dat's FST entry */
+const char *g_dtna_tail;      /* bytes to serve after the end of dt_na.dat (levels 5 / 6: Slugout's menu additions) */
 
 static void add(u64 off, u64 size, const char *path) {
     if (nregions == cap) {
@@ -48,6 +50,7 @@ static u32 walk(const char *root, const char *dir, u32 i, u32 end, const char *s
             char host[1200];
             snprintf(host, sizeof host, "%s/files%s", root, path);
             add((u64)BE(e + 4) << 2, BE(e + 8), host);   /* Wii FST offsets are stored >> 2 */
+            if (!strcmp(path, "/dt_na.dat")) dtna_entry = (int)i;
             i++;
         }
     }
@@ -74,6 +77,36 @@ int disc_init(const char *root) {
     u32 n = BE(fst + 8);
     walk(root, "", 1, n, (const char *)fst + 12 * n);
     free(boot);
+    /* dt_na.dat with more after its end: moved (in the FST the game reads) past every other file, so it can
+     * grow: its own bytes, then the tail file's */
+    if (g_dtna_tail && dtna_entry >= 0) {
+        FILE *t = fopen(g_dtna_tail, "rb");
+        if (t) {
+            fseek(t, 0, SEEK_END);
+            u64 tail = (u64)ftell(t);
+            fclose(t);
+            u8 *e = fst + 12 * dtna_entry;
+            u64 was = (u64)BE(e + 4) << 2, size = BE(e + 8), end = 0;
+            const char *host = NULL;
+            for (int i = 0; i < nregions; i++) {
+                if (regions[i].off + regions[i].size > end) end = regions[i].off + regions[i].size;
+                if (regions[i].off == was && regions[i].size == size) host = regions[i].path;
+            }
+            u64 at = (end + 0x8000) & ~0x7FFFull;
+            if (host) {
+                char *h = strdup(host);
+                add(at, size, h);
+                add(at + size, tail, g_dtna_tail);
+                free(h);
+                u32 v = (u32)(at >> 2), n2 = (u32)(size + tail);
+                e[4] = v >> 24; e[5] = v >> 16; e[6] = v >> 8; e[7] = v;
+                e[8] = n2 >> 24; e[9] = n2 >> 16; e[10] = n2 >> 8; e[11] = n2;
+                fprintf(stderr, "disc: dt_na.dat +%llu bytes (%s)\n", (unsigned long long)tail, g_dtna_tail);
+            }
+        } else {
+            fprintf(stderr, "disc: cannot open %s\n", g_dtna_tail);
+        }
+    }
     fprintf(stderr, "disc: %d files\n", nregions);
     return 1;
 }

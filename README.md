@@ -98,7 +98,7 @@ More detail is in [docs/NETPLAY.md](docs/NETPLAY.md).
 
 ## Unlock everything and save pictures
 
-**Unlock everything** (Game tab) plays on a separate save where all three files have everything
+**Unlock everything** (Extras tab) plays on a separate save where all three files have everything
 unlocked: every character, star player, stadium and night game. Your own save isn't touched. Any empty
 file starts as a copy of the first one.
 
@@ -126,13 +126,28 @@ the game was compiled ahead of time and changing instructions in memory doesn't 
 
 `C0`, `C4` and `F2`/`F4` codes can't work in this port.
 
+## CPU levels 5 and 6 (from Slugout)
+
+Slugout's CPU levels 5 ("Superstar") and 6 ("Legend") can be compiled into the game: two more buttons on
+the CPU level menu (exhibition and Challenge). They play as level 4 plus Slugout's harder CPU batting,
+pitching, fielding, running and substitutions. In Challenge, Bowser's team always plays at level 5.
+
+Slugout isn't included here. You need your own copy of it; the build reads only its level 5 and 6 code
+from it:
+
+    python tools\setup.py build\disc --slugout <your Slugout folder>
+
+then build as usual. The build remembers the folder (`--slugout none` takes the levels out again). Then
+tick **CPU Levels 5 & 6 (from Slugout)** on the Extras tab. With the box unticked, the game is the stock
+game. For netplay, everybody needs the box ticked, built from the same Slugout version.
+
 ## Texture packs
 
 You can replace any of the game's textures with your own images, at any resolution. Put PNGs in
 `%APPDATA%\mss-recomp\textures` (in any subfolders). They use Dolphin's naming
 (`tex1_<width>x<height>_<hash>[_<palette hash>]_<format>.png`), so Dolphin packs and tools work.
 
-To make your own, tick **Dump the game's textures** on the Game tab and play. Every texture the game
+To make your own, tick **Dump the game's textures** on the Extras tab and play. Every texture the game
 shows is saved once to `textures\dump`. Edit the ones you want and put them in `textures` (not in
 `dump`).
 
@@ -237,3 +252,5 @@ host profiler (`RT_HOSTPROF`), watchpoints (`RT_WATCH`) and the `kill -USR1` thr
   (MIT License): the emulated Wii Remote's motions (swing, shake, pitch up and down) are their
   recordings of a real Wii Remote, played back the way their Classic and GameCube controller
   patch does it.
+- Rakki and the Slugout team: the CPU level 5 and 6 code, from Slugout, used with permission: only its level 5 and 6
+  CPU system, read from your own copy of Slugout when you build.

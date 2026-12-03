@@ -11,6 +11,10 @@ usage: setup.py <game.wbfs | game.iso | game.rvz | extracted disc folder> [--bui
    then tools/ref_names.txt
 6. runs tools/ppcrecomp.py into build/gen
 
+--slugout <Slugout folder> (or MSS_SLUGOUT; remembered in build/slugout/source.txt): CPU levels 5 and 6 from
+Slugout compiled in (tools/slugout_levels.py; the launcher's "CPU Levels 5 & 6" option, RT_LEVELS56).
+--slugout none forgets it.
+
 Afterwards `make` builds build/mss, which runs the extracted disc in build/disc by default.
 `make GAME=<image>` does all of it in one go.
 """
@@ -80,6 +84,7 @@ def main():
     ap.add_argument("game", help="disc image (.wbfs, .iso, .rvz, ...) or an already extracted disc folder")
     ap.add_argument("--build", default=os.path.join(ROOT, "build"), help="build directory (default: build)")
     ap.add_argument("--force-gen", action="store_true", help="rerun the recompiler even if build/gen is up to date")
+    ap.add_argument("--slugout", help="Slugout folder: compile in its CPU levels 5 and 6 ('none': stop)")
     a = ap.parse_args()
     build = os.path.abspath(a.build)
     disc = os.path.join(build, "disc")
@@ -145,6 +150,21 @@ def main():
                 if len(l.split()) == 2:
                     out.write(l if l.endswith("\n") else l + "\n")
 
+    # 5b: CPU levels 5 and 6 from Slugout (tools/slugout_levels.py): its code and the game instructions it
+    #     changes are compiled into both builds; the runtime switches them on with RT_LEVELS56
+    sdir = os.path.join(build, "slugout")
+    saved = os.path.join(sdir, "source.txt")
+    slug = a.slugout or os.environ.get("MSS_SLUGOUT") or (open(saved).read().strip() if os.path.isfile(saved) else "")
+    slug_patches = None
+    if slug and slug.lower() != "none":
+        run([sys.executable, os.path.join(HERE, "slugout_levels.py"), slug, disc, sdir])
+        with open(saved, "w") as f:
+            f.write(os.path.abspath(slug))
+        slug_patches = os.path.join(sdir, "patches.txt")
+    elif os.path.isdir(sdir):
+        shutil.rmtree(sdir)
+        log("levels 5/6: not compiled in")
+
     # 6: Gecko codes that change instructions: the instructions they write get compiled in too
     #    (gecko_patches.py; the file only changes when those instructions do)
     if os.environ.get("MSS_GECKO"):
@@ -161,11 +181,14 @@ def main():
     recomp = [sys.executable, os.path.join(HERE, "ppcrecomp.py"), dol, symbols]
     out = os.path.join(gen, ".done")
     inputs = [dol, symbols, os.path.join(HERE, "ppcrecomp.py"), os.path.join(HERE, "rmbe01_names.txt"),
-              os.path.join(HERE, "ref_names.txt")]
-    if a.force_gen or not os.path.isfile(out) or os.path.getmtime(out) < max(map(os.path.getmtime, inputs)):
+              os.path.join(HERE, "ref_names.txt")] + ([slug_patches] if slug_patches else [])
+    mark = f"slugout {slug_patches}\n" if slug_patches else ""   # what build/gen was made with
+    if (a.force_gen or not os.path.isfile(out) or open(out).read() != mark
+            or os.path.getmtime(out) < max(map(os.path.getmtime, inputs))):
         log("recompiling main.dol to C (a few minutes)")
-        run(recomp + [gen, "--names", names])
-        open(out, "w").close()
+        run(recomp + [gen, "--names", names] + (["--patches", slug_patches] if slug_patches else []))
+        with open(out, "w") as f:
+            f.write(mark)
     else:
         log("build/gen is up to date")
     stale = os.path.join(gen, "gen_gecko.c")   # (from builds that compiled codes into the game itself)
@@ -178,11 +201,20 @@ def main():
     full = os.path.join(build, "gen-gecko-full")
     ggen = os.path.join(build, "gen-gecko")
     if os.path.getsize(patches) if os.path.isfile(patches) else 0:
+        both = patches
+        if slug_patches:   # the codes build has levels 5 / 6 too
+            both = os.path.join(build, "gecko_slugout_patches.txt")
+            text = open(patches).read() + open(slug_patches).read()
+            if not os.path.isfile(both) or open(both).read() != text:
+                with open(both, "w") as f:
+                    f.write(text)
         out = os.path.join(full, ".done")
-        if a.force_gen or not os.path.isfile(out) or os.path.getmtime(out) < max(map(os.path.getmtime, inputs + [patches])):
+        if (a.force_gen or not os.path.isfile(out) or open(out).read() != mark
+                or os.path.getmtime(out) < max(map(os.path.getmtime, inputs + [both]))):
             log("recompiling the codes build")
-            run(recomp + [full, "--names", names, "--patches", patches])
-            open(out, "w").close()
+            run(recomp + [full, "--names", names, "--patches", both])
+            with open(out, "w") as f:
+                f.write(mark)
         os.makedirs(ggen, exist_ok=True)
         keep = set()
         for fn in sorted(os.listdir(full)):

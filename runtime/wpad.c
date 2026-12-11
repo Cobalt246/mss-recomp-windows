@@ -222,6 +222,15 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
         valid = g_pad.ir_valid;
     } else { px = &pptr[pl][0]; py = &pptr[pl][1]; }
     if (pdx || pdy) { *px = clamp1(*px + pdx * 0.035f); *py = clamp1(*py + pdy * 0.035f); }
+    /* controller motion (input.c): its accelerometer samples below, its gyro moves the pointer */
+    int n = samples_this_retrace();
+    float macc[4][3], mptr[2];
+    int moving = mode == MODE_WIIMOTE && input_motion(pl, n, macc, mptr);
+    if (moving && (mptr[0] || mptr[1])) {
+        *px = clamp1(*px + mptr[0]); *py = clamp1(*py + mptr[1]);
+        if (px == &g_pad.ir_x) g_pad.ir_valid = 1;
+        valid = 1;
+    }
     if (valid) { f->flags |= WF_IR; f->ir_x = *px; f->ir_y = *py; }
     if (pl == 0) {   /* scripted input (RT_INPUT), mods and the Linux Wii Remote drive player 1's remote too */
         btn |= g_pad.buttons | g_wm.buttons;
@@ -233,13 +242,13 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
     if (shake && !sw[ch].t) { sw[ch].t = 1; sw[ch].gesture = gesture; }
     /* the accelerometer at 200 Hz, as Dolphin's emulated remote reports it (the motions were recorded at
      * that rate): 3 or 4 samples this retrace, each its own step of the motion */
-    int n = samples_this_retrace();
     float acc[3];
     for (int i = 0; i < n; i++) {
         int t0 = sw[ch].t, g0 = sw[ch].gesture;
         motion(&sw[ch], rest, acc);
         if (ENV("RT_SWLOG") && t0) fprintf(stderr, "swing ch%d t%d g%d acc %.2f %.2f %.2f (tick %llu.%d)\n", ch, t0, g0, acc[0], acc[1], acc[2], (unsigned long long)ticks, i);
-        if (pl == 0 && g_wm.present && g_wm.have_accel && !t0) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
+        if (moving && !t0) { acc[0] = macc[i][0]; acc[1] = macc[i][1]; acc[2] = macc[i][2]; }
+        else if (pl == 0 && g_wm.present && g_wm.have_accel && !t0) { acc[0] = g_wm.acc[0] / 100.0f; acc[1] = g_wm.acc[1] / 100.0f; acc[2] = g_wm.acc[2] / 100.0f; }
         for (int k = 0; k < 3; k++) f->accs[i][k] = (s16)(acc[k] * 100);
     }
     f->nacc = (u8)n;

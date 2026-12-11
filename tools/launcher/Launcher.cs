@@ -374,7 +374,7 @@ class Launcher : Form {
     List<string> padNames = new List<string>();
     static readonly string[] MODES = { "off", "wiimote", "real" };
     static readonly string[] MODE_LABELS = { "Not playing", "Emulated Wii Remote", "Real Wii Remote" };
-    CheckBox fullscreen, aspect43, interp, levels56, showLog, rumble, texPacks, texDump, unlockAll;
+    CheckBox fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
     ComboBox scale;
 
     Launcher() {
@@ -562,6 +562,11 @@ class Launcher : Form {
         top.Controls.Add(nunchukBox, 2, 0);
         top.Controls.Add(modeHelp, 0, 2);
         top.SetColumnSpan(modeHelp, 4);
+        // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
+        motion = new CheckBox { Text = "Controller motion", AutoSize = true, Checked = Opt("motion", "0") == "1", Margin = new Padding(3, 6, 3, 3) };
+        new ToolTip().SetToolTip(motion, "Swing and point with a DualShock 4, DualSense, Pro Controller or Joy-Con");
+        top.Controls.Add(motion, 2, 1);   // under "Nunchuk plugged in"
+        top.SetColumnSpan(motion, 2);
         playerBox.SelectedIndexChanged += (s, e) => { cur = playerBox.SelectedIndex; ShowPlayer(); };
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; ShowPlayer(); SaveControls(); };
         deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; SaveControls(); };
@@ -672,6 +677,7 @@ class Launcher : Form {
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
+        options["motion"] = motion.Checked ? "1" : "0";
         options["unlockall"] = unlockAll.Checked ? "1" : "0";
         options["texpacks"] = texPacks.Checked ? "1" : "0";
         options["texdump"] = texDump.Checked ? "1" : "0";
@@ -1133,6 +1139,7 @@ class Launcher : Form {
         if (interp.Checked && net == null) psi.EnvironmentVariables["RT_INTERP"] = "1";   // netplay: off (see the Netplay tab)
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
+        if (motion.Checked) psi.EnvironmentVariables["RT_MOTION"] = "1";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";
         if (!texPacks.Checked) psi.EnvironmentVariables["RT_TEXPACKS"] = "0";
         if (texDump.Checked) psi.EnvironmentVariables["RT_TEXDUMP"] = "1";

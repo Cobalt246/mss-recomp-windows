@@ -65,3 +65,4 @@ int input_player_mouse(int pl);      /* the keyboard and mouse belong to this pl
 float input_value_p(int pl, Action a);
 int input_pressed_p(int pl, Action a);
 int input_list_pads_main(void);      /* `mss --list-pads`: the connected controllers, in order */
+int input_motion(int pl, int n, float acc[][3], float ptr[2]);   /* controller motion (RT_MOTION=1): n samples, pointer move */

@@ -79,6 +79,11 @@ good or bad.
 The device for each player can be any device, the keyboard and mouse, controller 1 to 4, or Wii Remote
 1 to 4. The pointer follows the mouse exactly. Rumble goes to the player's controller.
 
+**Controller motion** (Controls tab): with a DualShock 4, DualSense, Switch Pro Controller or Joy-Con, swinging
+and tilting the controller moves the Wii Remote, and turning it moves the pointer. Hold it like a remote, its far
+edge (a Joy-Con's top end) toward the screen. Two Joy-Cons used together swing with the right one. The bound
+Swing / Pitch buttons still work.
+
 Controls are saved in `%APPDATA%\mss-recomp\controls.ini`, which you can also edit by hand.
 
 ## Netplay
@@ -178,6 +183,7 @@ plays another extracted copy. The launcher's options are environment variables:
 | `RT_ASPECT_OFF=1` | stretch the picture instead of fitting it to the window |
 | `RT_VOLUME=80` | volume in percent (default 80) |
 | `RT_RUMBLE=0` | no controller rumble |
+| `RT_MOTION=1` | controller motion (gyro and accelerometer) as the Wii Remote's |
 | `RT_UNLOCK_ALL=1` | the Unlock everything save |
 | `RT_MODS=a.dll;b.dll` | load mods |
 | `RT_TEXDUMP=1`, `RT_TEXPACKS=0` | dump textures / don't load texture packs |

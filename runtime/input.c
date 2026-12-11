@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <math.h>
 #include "runtime.h"
 #include "gpu.h"
 #include "input.h"
@@ -266,17 +267,145 @@ static float axis01(short v, int dir) {
     return f <= dead ? 0 : f >= 1 ? 1 : (f - dead) / (1 - dead);
 }
 
+/* ---------------------------------------------------------------- motion (RT_MOTION=1, the launcher's "Controller motion")
+ *
+ * DualShock 4, DualSense, Switch Pro Controller and Joy-Cons, through SDL's sensors: the accelerometer becomes the
+ * player's Wii Remote accelerometer, every sample (SDL sends each one as an event: 200 Hz Switch, 250 / 1000 Hz
+ * PlayStation), and the gyro moves the pointer. SDL's axes (SDL_sensor.h), the pad held in front of you: x right,
+ * y out of the face, z toward you. The remote's (WPAD): x left, y toward its tip, z out of its face. So the pad's
+ * far edge is the remote's tip: a Joy-Con held upright like a remote (buttons up, top end forward) is the same.
+ * A Joy-Con pair reports the right Joy-Con's sensors as the pad's (SDL_hidapi_switch.c). */
+#define MRING 256   /* power of two; a second of 250 Hz samples */
+typedef struct { float acc[3], ang[2]; } MSample;
+static struct {
+    MSample ring[MRING];
+    volatile u32 head;   /* samples written (window thread) */
+    u32 tail;            /* samples taken (game thread) */
+    float ang[2];        /* gyro integrated: turned left, tilted up (radians) */
+    float seen[2];       /* ang when the pointer last moved (game thread) */
+    u64 gyro_us;
+    int id;              /* SDL joystick instance id, -1: none */
+    int unswap;          /* a single Joy-Con in SDL's sideways layout: 1 left, 2 right */
+} mot[MAXPAD];
+static int motion_on;
+static int dev_has_pad(int d, int i);
+static int (*SDL_GameControllerHasSensor_)(void *, int);
+static int (*SDL_GameControllerSetSensorEnabled_)(void *, int, int);
+static int (*SDL_GameControllerGetType_)(void *);
+static int (*SDL_JoystickInstanceID_)(void *);
+enum { SENSOR_ACCEL = 1, SENSOR_GYRO = 2, EV_CONTROLLERSENSORUPDATE = 0x659 };
+
+/* SDL_ControllerSensorEvent: u32 type, u32 timestamp, s32 which, s32 sensor, float data[3], u64 timestamp_us.
+ * Event watches run on the thread that pumps the controllers (the window thread, input_poll / SDL_PollEvent). */
+static int motion_watch(void *ud, void *ev) {
+    (void)ud;
+    const u8 *e = ev;
+    u32 type; s32 which, sensor; float d[3]; u64 us;
+    memcpy(&type, e, 4);
+    if (type != EV_CONTROLLERSENSORUPDATE) return 1;
+    memcpy(&which, e + 8, 4); memcpy(&sensor, e + 12, 4); memcpy(d, e + 16, 12); memcpy(&us, e + 32, 8);
+    for (int i = 0; i < MAXPAD; i++) {
+        if (!gcs[i] || mot[i].id != which) continue;
+        float t;   /* undo SDL's sideways single Joy-Con axes (SendSensorUpdate's "mini-gamepad mode" swap) */
+        if (mot[i].unswap == 1) { t = d[0]; d[0] = -d[2]; d[2] = t; }
+        else if (mot[i].unswap == 2) { t = d[0]; d[0] = d[2]; d[2] = -t; }
+        if (sensor == SENSOR_GYRO) {
+            float dt = mot[i].gyro_us && us > mot[i].gyro_us ? (float)(us - mot[i].gyro_us) * 1e-6f : 0.004f;
+            if (dt > 0.05f) dt = 0.05f;   /* a gap (reconnect): don't jump */
+            mot[i].ang[0] += d[1] * dt;   /* yaw, counter-clockwise from above: turning left */
+            mot[i].ang[1] += d[0] * dt;   /* pitch about x: far edge up */
+            mot[i].gyro_us = us;
+        } else if (sensor == SENSOR_ACCEL) {
+            u32 h = mot[i].head;
+            MSample *m = &mot[i].ring[h & (MRING - 1)];
+            const float G = 9.80665f;
+            m->acc[0] = -d[0] / G; m->acc[1] = -d[2] / G; m->acc[2] = d[1] / G;
+            m->ang[0] = mot[i].ang[0]; m->ang[1] = mot[i].ang[1];
+            __atomic_store_n(&mot[i].head, h + 1, __ATOMIC_RELEASE);
+        }
+        break;
+    }
+    return 1;
+}
+
+static void motion_init(void) {
+    static int done;
+    for (int i = 0; i < MAXPAD && !done; i++) mot[i].id = -1;
+    if (done++ || !sdl) return;
+    const char *e = ENV("RT_MOTION");
+    int (*SDL_SetHint_)(const char *, const char *) = (int (*)(const char *, const char *))plat_dlsym(sdl, "SDL_SetHint");
+    void (*SDL_AddEventWatch_)(int (*)(void *, void *), void *) = (void (*)(int (*)(void *, void *), void *))plat_dlsym(sdl, "SDL_AddEventWatch");
+    if (!e || strcmp(e, "1") || !SDL_SetHint_ || !SDL_AddEventWatch_ || !SYM(SDL_GameControllerHasSensor) ||
+        !SYM(SDL_GameControllerSetSensorEnabled) || !SYM(SDL_GameControllerGetType) || !SYM(SDL_JoystickInstanceID))
+        return;
+    /* PlayStation pads on Bluetooth only send motion in their full report mode (SDL's PS4 / PS5 "rumble" hints) */
+    SDL_SetHint_("SDL_JOYSTICK_HIDAPI_PS4_RUMBLE", "1");
+    SDL_SetHint_("SDL_JOYSTICK_HIDAPI_PS5_RUMBLE", "1");
+    SDL_AddEventWatch_(motion_watch, NULL);
+    motion_on = 1;
+    fprintf(stderr, "input: controller motion on\n");
+}
+
+/* a newly opened controller i: turn its sensors on */
+static void motion_open(int i) {
+    if (!motion_on || !gcs[i] || !joys[i]) return;
+    if (!SDL_GameControllerHasSensor_(gcs[i], SENSOR_ACCEL)) return;
+    int (*SDL_GetHintBoolean_)(const char *, int) = (int (*)(const char *, int))plat_dlsym(sdl, "SDL_GetHintBoolean");
+    int vertical = SDL_GetHintBoolean_ && SDL_GetHintBoolean_("SDL_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS", 0);
+    int type = SDL_GameControllerGetType_(gcs[i]);
+    mot[i].unswap = vertical ? 0 : type == 11 ? 1 : type == 12 ? 2 : 0;   /* SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT / _RIGHT */
+    mot[i].gyro_us = 0;
+    mot[i].id = SDL_JoystickInstanceID_(joys[i]);
+    SDL_GameControllerSetSensorEnabled_(gcs[i], SENSOR_ACCEL, 1);
+    if (SDL_GameControllerHasSensor_(gcs[i], SENSOR_GYRO)) SDL_GameControllerSetSensorEnabled_(gcs[i], SENSOR_GYRO, 1);
+    fprintf(stderr, "input: controller %d motion%s\n", i + 1, SDL_GameControllerHasSensor_(gcs[i], SENSOR_GYRO) ? " and gyro" : "");
+}
+
+/* player pl's controller motion this retrace (game thread): n accelerometer samples (g, the remote's axes) from
+ * everything since the last call, and the pointer's move (-1..1 is the screen); 0: none */
+int input_motion(int pl, int n, float acc[][3], float ptr[2]) {
+    if (!motion_on || pl < 0 || pl >= NPL || pmode[pl] != MODE_WIIMOTE) return 0;
+    for (int i = 0; i < MAXPAD; i++) {
+        if (mot[i].id < 0 || !dev_has_pad(pdev[pl], i)) continue;
+        u32 h = __atomic_load_n(&mot[i].head, __ATOMIC_ACQUIRE), t = mot[i].tail;
+        if (!h) continue;   /* nothing yet */
+        if (h - t > MRING / 2) t = h - MRING / 2;   /* first call, or behind: the latest half (the rest may be rewritten) */
+        u32 k = h - t;
+        for (int j = 0; j < n; j++) {
+            /* this sample's share of the new ones; the one farthest from 1 g keeps a swing's peaks */
+            u32 a = t + k * (u32)j / (u32)n, b = t + k * (u32)(j + 1) / (u32)n;
+            if (b <= a) b = a + 1;
+            if (b > h) { a = h - 1; b = h; }   /* none new: hold the last */
+            float best = -1;
+            for (u32 x = a; x < b; x++) {
+                const float *v = mot[i].ring[x & (MRING - 1)].acc;
+                float dev = fabsf(sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - 1);
+                if (dev > best) { best = dev; for (int c = 0; c < 3; c++) acc[j][c] = v[c] < -5.12f ? -5.12f : v[c] > 5.11f ? 5.11f : v[c]; }
+            }
+        }
+        const float *ang = mot[i].ring[(h - 1) & (MRING - 1)].ang;
+        const float RANGE = 0.35f;   /* radians (20 degrees) per half screen */
+        ptr[0] = mot[i].tail ? -(ang[0] - mot[i].seen[0]) / RANGE : 0;
+        ptr[1] = mot[i].tail ? -(ang[1] - mot[i].seen[1]) / RANGE : 0;
+        mot[i].seen[0] = ang[0]; mot[i].seen[1] = ang[1];
+        mot[i].tail = h;
+        return 1;
+    }
+    return 0;
+}
+
 static void open_devices(void) {
     static int tick;
     if (tick++ % 60) return;   /* hot-plug: look about once a second */
     for (int i = 0; i < MAXPAD; i++)
-        if (joys[i] && !SDL_JoystickGetAttached_(joys[i])) joys[i] = gcs[i] = NULL;
+        if (joys[i] && !SDL_JoystickGetAttached_(joys[i])) { joys[i] = gcs[i] = NULL; mot[i].id = -1; }
     int n = SDL_NumJoysticks_();
     for (int i = 0; i < n && i < MAXPAD; i++) {
         if (joys[i]) continue;
         if (SDL_IsGameController_(i)) gcs[i] = SDL_GameControllerOpen_(i);
         joys[i] = SDL_JoystickOpen_(i);
         if (joys[i]) fprintf(stderr, "input: controller %s%s\n", SDL_JoystickName_(joys[i]), gcs[i] ? "" : " (raw / DirectInput)");
+        motion_open(i);
     }
 }
 
@@ -337,6 +466,7 @@ static void rumble(void) {
 void input_poll(void) {
     input_init();
     if (!sdl) return;
+    motion_init();
     open_devices();
     SDL_GameControllerUpdate_();
     SDL_JoystickUpdate_();
